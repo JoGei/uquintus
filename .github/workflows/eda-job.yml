@@ -1,0 +1,70 @@
+# Shared execution only; public entry points are lint/sim/syn/bench.yml.
+name: EDA job
+
+on:
+  workflow_call:
+    inputs:
+      task:
+        required: true
+        type: string
+      shard:
+        type: number
+        default: 0
+      config:
+        type: string
+        default: rv32i
+      benchmark:
+        type: string
+        default: coremark
+      profile:
+        type: string
+        default: all
+      mode:
+        type: string
+        default: fast
+      timeout:
+        type: number
+        default: 120
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ${{ fromJSON(vars.UQU_CI_RUNNER || '"ubuntu-24.04"') }}
+    timeout-minutes: ${{ inputs.timeout }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      UQU_CI_IMAGE: ${{ vars.UQU_CI_IMAGE || 'tumeda/eda-osic-tools:latest-default-ubuntu-latest' }}
+      UQU_CI_TASK: ${{ inputs.task }}
+      UQU_CI_SHARD: ${{ inputs.shard }}
+      UQU_CI_CONFIG: ${{ inputs.config }}
+      UQU_CI_BENCHMARK: ${{ inputs.benchmark }}
+      UQU_CI_PROFILE: ${{ inputs.profile }}
+      UQU_CI_MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run in the EDA image
+        run: |
+          if [[ "$UQU_CI_TASK" == lint || "$UQU_CI_TASK" == sim ]]; then
+            bash scripts/ci/docker.sh "$UQU_CI_TASK" "$UQU_CI_SHARD"
+          else
+            bash scripts/ci/docker.sh "$UQU_CI_TASK"
+          fi
+      - name: Package reports and diagnostics
+        if: always()
+        run: |
+          mkdir -p build/ci
+          tar -czf ci-results.tar.gz             --exclude='*/obj' --exclude='build/deps'             --exclude='build/ci/tools' --exclude='build/ci/venv'             -C "$GITHUB_WORKSPACE" build
+      - name: Retain reports, including failed runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.task }}-${{ inputs.config }}-${{ inputs.shard }}-${{ github.run_attempt }}
+          path: ci-results.tar.gz
+          if-no-files-found: error
+          retention-days: 14

@@ -306,6 +306,10 @@ make test COMPONENT=muldiv CONFIG=rv32im_iterative
 Use `PYTHON` and `BENDER` to select executables, `TEST=<name>` to select a test
 from the component manifest, and `SEED` to reproduce randomized stimulus.
 The build does not install dependencies or manage containers.
+GitHub Actions provides separate [lint, simulation, synthesis and manual benchmark
+flows](docs/uqu_guide.ci.md) using the EDA tools image. Simulation covers the
+supported core presets and representative component suites; synthesis initially
+checks the default RV32I core on IHP SG13G2. Reports are retained as artifacts.
 The optional [ELF program flow](verif/sim/core_elf/README.md) also requires an
 external RISC-V GCC or Clang/LLD; directed component/core tests do not.
 Run `make clean` to remove the generated `build/` directory.

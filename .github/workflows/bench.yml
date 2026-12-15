@@ -1,0 +1,41 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Hardware preset name under config/ (without .yml)
+        default: rv32i
+        required: true
+        type: string
+      benchmark:
+        description: Benchmark suite
+        default: coremark
+        required: true
+        type: choice
+        options: [coremark, embench/embench-iot]
+      profile:
+        description: all, CoreMark performance/validation, or Embench workload names
+        default: all
+        required: true
+        type: string
+      mode:
+        description: Verilator execution backend
+        default: fast
+        required: true
+        type: choice
+        options: [fast, checked]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    uses: ./.github/workflows/eda-job.yml
+    with:
+      task: bench
+      config: ${{ inputs.config }}
+      benchmark: ${{ inputs.benchmark }}
+      profile: ${{ inputs.profile }}
+      mode: ${{ inputs.mode }}
+      timeout: 240
