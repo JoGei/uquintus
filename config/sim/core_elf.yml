@@ -10,6 +10,7 @@ parameters:
 - ISA_E
 - ISA_M
 - ISA_C
+- ISA_ZICOND
 - ISA_ZFINX
 - ISA_F
 - ISA_A

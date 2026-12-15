@@ -24,6 +24,24 @@ class ToolchainTests(unittest.TestCase):
             self.assertTrue(march.endswith('_zicsr_zfinx'))
             self.assertEqual(actual,abi)
 
+    def test_zicond_march_and_integer_abi(self):
+        for embedded, multiply, base, abi in ((0, 0, 'rv32i', 'ilp32'),
+                                               (1, 0, 'rv32e', 'ilp32e'),
+                                               (0, 1, 'rv32im', 'ilp32')):
+            config = dict(ISA_E=embedded, ISA_M=multiply, ISA_C=0,
+                          ISA_ZIFENCEI=0, ISA_ZICOND=1)
+            with self.subTest(base=base):
+                self.assertEqual(isa_abi(config), (base+'_zicsr_zicond', abi))
+                self.assertEqual(isa_abi(dict(config, ISA_ZICOND=0)), (base+'_zicsr', abi))
+
+    def test_unsupported_zicond_compiler_reports_requested_isa(self):
+        config = dict(ISA_E=0, ISA_M=0, ISA_C=0, ISA_ZIFENCEI=0, ISA_ZICOND=1)
+        result = subprocess.CompletedProcess([], 1, '', 'unsupported extension zicond')
+        with patch('toolchain.subprocess.check_output', return_value='compiler'), \
+             patch('toolchain.subprocess.run', return_value=result):
+            with self.assertRaisesRegex(ValueError, 'cannot target rv32i_zicsr_zicond/ilp32'):
+                identify_compiler('/external/compiler', config)
+
     def test_explicit_then_riscv_root_then_path(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

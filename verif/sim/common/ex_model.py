@@ -1,7 +1,7 @@
 """External EX contract model shared by stage and parent-pipeline scoreboards."""
 
 from fpu_model import result as fpu_result
-from rv32_arithmetic import ALU_OPS, alu_result, muldiv_result
+from rv32_arithmetic import ALU_OPS, ZICOND_OPS, alu_result, muldiv_result
 
 FU_ALU, FU_MULDIV, FU_FPU, FU_PASS = range(4)
 MAC = 8
@@ -29,7 +29,8 @@ def outcome(payload, params):
     fu, op = payload['fu'], payload['op']
     if payload['exception_valid']:
         cause, tval = payload['exception_cause'], payload['exception_tval']
-    elif ((fu == FU_ALU and op not in ALU_OPS.values()) or
+    elif ((fu == FU_ALU and (op not in ALU_OPS.values() or
+           op in ZICOND_OPS and not params.get('ISA_ZICOND', 0))) or
           (fu == FU_MULDIV and (not params['ISA_M'] or (op not in range(8) and not (op == MAC and params['MUA_MUL'] in (13,))))) or
           (fu == FU_FPU and (not params['ISA_ZFINX'] or op not in range(22) or
               ((op <= 8 or op >= 18) and payload['rm'] > 4)))):
@@ -38,7 +39,7 @@ def outcome(payload, params):
         if fu == FU_FPU:
             value, flags = fpu_result(op, payload['a'], payload['b'], payload['c'], payload['rm'] if payload['rm'] < 5 else 0)
             return (value, payload['store_data'], 1, flags, 0, 0, 0)
-        value = (alu_result(op, payload['a'], payload['b']) if fu == FU_ALU else
+        value = (alu_result(op, payload['a'], payload['b'], params.get('ISA_ZICOND', 0)) if fu == FU_ALU else
                  ((payload['muldiv_a'] * payload['muldiv_b'] + payload['c']) & 0xffffffff) if fu == FU_MULDIV and op == MAC else
                  muldiv_result(op, payload['muldiv_a'], payload['muldiv_b']) if fu == FU_MULDIV else
                  payload['pass_data'])

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT/'verif/perfsim'))
 import perfsim
 from dependencies import digest, extract, fetch, load_lock
 from model import describe, render, render_external_bindings
-from config_frontend import load_configurations, write_configuration
+from config_frontend import functional_configuration, load_configurations, write_configuration
 from hw_config import load_configuration
 from compare import compare_streams, cycle_error, iss_records, through_marker, memory_instruction, stream_signature
 from calibrate import statistics, write_summary, materialize_matrix
@@ -74,7 +74,7 @@ class PerfsimTests(unittest.TestCase):
         self.assertNotEqual(original['id'], describe(dict(self.config, MUA_FORWARDING=0))['id'])
 
     def test_unsupported_active_features_fail_closed(self):
-        for name in ('ISA_E', 'ISA_ZFINX', 'ISA_PMP', 'XIF', 'DEBUG', 'ISA_ZIFENCEI'):
+        for name in ('ISA_E', 'ISA_ZICOND', 'ISA_ZFINX', 'ISA_PMP', 'XIF', 'DEBUG', 'ISA_ZIFENCEI'):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 describe(dict(self.config, **{name: 1}))
         for change in (dict(MUA_BTB='direct'), dict(MUA_BRANCH_PREDICTOR='bimodal'),
@@ -83,6 +83,14 @@ class PerfsimTests(unittest.TestCase):
                 describe(dict(self.config, **change))
         # Disabled paths do not require a model when forwarding is globally off.
         describe(dict(self.config, MUA_FORWARDING=0, MUA_FORWARD_MEM_TO_DE=0))
+
+    def test_zicond_is_rejected_by_both_timing_contracts_and_functional_model(self):
+        config = dict(self.config, ISA_ZICOND=1)
+        for contract in ('queue', 'map_dse'):
+            with self.subTest(contract=contract), self.assertRaisesRegex(ValueError, 'ISA_ZICOND'):
+                describe(config, contract=contract)
+        with self.assertRaisesRegex(ValueError, 'ISA_ZICOND.*ETISS'):
+            functional_configuration(config)
 
     def test_memory_latency_and_no_template_placeholders(self):
         for latency in (0, -1, True, 1.5, 10001):

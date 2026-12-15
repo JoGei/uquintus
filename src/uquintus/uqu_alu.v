@@ -1,9 +1,11 @@
 `default_nettype none
 `include "uqu_ctrl.vh"
 
-// One-cycle RV32I/E ALU. EX owns the external uqu_arith instance and
-// reserves it for this instruction; arithmetic has no separate handshake.
-module uqu_alu (
+// One-cycle RV32I/E ALU with optional Zicond. EX owns the external uqu_arith
+// instance and reserves it for this instruction; arithmetic has no handshake.
+module uqu_alu #(
+    parameter ISA_ZICOND = 0
+) (
     input  wire        clk_i,
     input  wire        rst_ni,
     input  wire        flush_i,
@@ -24,7 +26,7 @@ module uqu_alu (
     input  wire [32:0] arith_result_i,
     input  wire        arith_carry_out_i
 );
-    // Low three bits match funct3; bit three distinguishes SUB and SRA.
+    // Base integer operations match funct3; bit three distinguishes SUB and SRA.
     // Decode normalizes this modifier; it is not raw instruction bit 30
     // for immediate operations or unrelated funct3 values.
     localparam [3:0] OP_ADD  = `UQU_ALU_ADD;
@@ -54,6 +56,7 @@ module uqu_alu (
     wire [31:0] shift_operand = left_shift ? reversed_a : req_a_i;
     wire signed [32:0] shift_input = {arithmetic_shift && req_a_i[31], shift_operand};
     wire signed [32:0] shift_result = shift_input >>> req_b_i[4:0];
+    wire [31:0] zicond_result;
 
     assign req_ready_o = enabled && !held_valid_q;
     assign arith_use_o = req_fire && ((req_op_i == OP_ADD) || subtract);
@@ -66,9 +69,22 @@ module uqu_alu (
     assign arith_sub_o = subtract;
     assign arith_carry_in_o = arith_sub_o;
 
-    // Reversing wires around one right barrel shifter also implements SLL.
     genvar bit_idx;
     generate
+        if (ISA_ZICOND == 1) begin : gen_zicond
+            // EX supplies fully resolved operands after forwarding. Both
+            // sources remain dependencies even when the mask produces zero.
+            wire b_zero = ~(|req_b_i);
+            wire keep_a = ((req_op_i == `UQU_ALU_CZERO_EQZ) && !b_zero) ||
+                          ((req_op_i == `UQU_ALU_CZERO_NEZ) && b_zero);
+            assign zicond_result = req_a_i & {32{keep_a}};
+        end else begin : gen_no_zicond
+            assign zicond_result = 32'd0;
+        end
+        if ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) begin : gen_invalid
+            uqu_alu_invalid_configuration invalid_configuration ();
+        end
+        // Reversing wires around one right barrel shifter also implements SLL.
         for (bit_idx = 0; bit_idx < 32; bit_idx = bit_idx + 1) begin : gen_reverse
             assign reversed_a[bit_idx] = req_a_i[31-bit_idx];
             assign reversed_shift[bit_idx] = shift_result[31-bit_idx];
@@ -86,7 +102,7 @@ module uqu_alu (
             OP_SRL, OP_SRA: computed_result = shift_result[31:0];
             OP_OR: computed_result = req_a_i | req_b_i;
             OP_AND: computed_result = req_a_i & req_b_i;
-            default: computed_result = 32'd0;
+            default: computed_result = zicond_result;
         endcase
     end
 

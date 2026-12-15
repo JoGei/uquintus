@@ -2,6 +2,7 @@ top_module: uqu_mac_pipeline_tb
 bender_target: mac_pipeline_test
 test_module: test_uqu_mac_pipeline
 parameters:
+  - ISA_ZICOND
   - MUA_MUL
   - MUA_FORWARDING
   - MUA_FORWARD_EX_TO_DE

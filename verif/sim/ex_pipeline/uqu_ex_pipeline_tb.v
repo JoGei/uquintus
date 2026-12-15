@@ -5,6 +5,7 @@
 // flush_i discards EX only: an older instruction in EX/MEM may still drain.
 module uqu_ex_pipeline_tb #(
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_ZFINX = 0,
     parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
     parameter MUA_DIV = `UQU_DIV_ITERATIVE,
@@ -195,7 +196,7 @@ module uqu_ex_pipeline_tb #(
         .MUA_FPU_PIPE_REGS_CONV(MUA_FPU_PIPE_REGS_CONV),
         .MUA_FPU_PIPE_CONFIG(MUA_FPU_PIPE_CONFIG),
         .MUA_FPU_DIVSQRT(MUA_FPU_DIVSQRT),
-        .ISA_M(ISA_M), .ISA_ZFINX(ISA_ZFINX), .MUA_MUL(MUA_MUL), .MUA_DIV(MUA_DIV),
+        .ISA_M(ISA_M), .ISA_ZICOND(ISA_ZICOND), .ISA_ZFINX(ISA_ZFINX), .MUA_MUL(MUA_MUL), .MUA_DIV(MUA_DIV),
         .MUA_MULDIV_ITERUNROLL(MUA_MULDIV_ITERUNROLL)
     ) u_ex (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),

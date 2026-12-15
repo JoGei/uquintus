@@ -30,6 +30,8 @@ def resolve_path(name):
 
 def functional_configuration(config):
     """The pinned ISA plugin is a superset; the execution profile is restricted."""
+    if config['ISA_ZICOND']:
+        raise ValueError('ISA_ZICOND=1 is unsupported by the pinned ETISS ISA model')
     return dict(
         isa='rv32'+('e' if config['ISA_E'] else 'i')+('m' if config['ISA_M'] else '')+('c' if config['ISA_C'] else '')+'_zicsr',
         available_privilege_modes=['M', 'U'] if config['ISA_UMODE'] else ['M'],

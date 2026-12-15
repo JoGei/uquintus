@@ -109,6 +109,8 @@ formats are rejected. Native execution is provided by the
 [CVFPU adapter](../fpu/README.md); the decoder supplies normalized controls
 without exposing backend encodings.
 
+With `ISA_ZICOND=1`, the decoder recognizes `czero.eqz` and `czero.nez`, retaining both rs1 and rs2 as used operands. It emits ALU operations 9 and 10 with A=rs1 and B=rs2. Full-width condition evaluation belongs to EX after operand readiness and forwarding. With the default `ISA_ZICOND=0`, these encodings remain unknown; ordinary native/XIF handling applies. RV32E checks both source registers and rd. See the [Zicond guide](../../../docs/uqu_zicond.md).
+
 ## Work remaining in DE/core
 
 The decoder takes no PC, privilege, debug, CSR data or register values. DE/core

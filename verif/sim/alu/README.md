@@ -1,7 +1,7 @@
 # Base integer ALU
 
 [uqu_alu.v](../../../src/uquintus/uqu_alu.v) implements the ten RV32I/E integer
-ALU operations in one execution cycle. It handles logic, variable shifts,
+ALU operations and optional Zicond operations in one execution cycle. `ISA_ZICOND` defaults to zero. It handles logic, variable shifts,
 comparison/result selection, and result retention. The parent EX stage owns
 the shared `uqu_arith` instance used by both ALU and MUL/DIV.
 
@@ -34,13 +34,17 @@ in the [processor core](../core/README.md).
 | `0110` | OR | A or B |
 | `0111` | AND | A and B |
 | `1000` | SUB | Low 32 bits of A - B |
+| `1001` | CZERO.EQZ, when `ISA_ZICOND=1` | A if B is nonzero; otherwise zero |
+| `1010` | CZERO.NEZ, when `ISA_ZICOND=1` | A if B is zero; otherwise zero |
 | `1101` | SRA | A shifted right arithmetically by B[4:0] |
 
-The low three bits match the base instruction's `funct3`; bit three distinguishes
+For base operations, the low three bits match the instruction's `funct3`; bit three distinguishes
 SUB and SRA. Decode must normalize that modifier. For example, an ADDI immediate's
 instruction bit 30 must not accidentally select SUB. Reserved internal operation
 codes produce zero as a deterministic fallback. Decode remains responsible for
 rejecting illegal instructions; this fallback does not grant them ISA semantics.
+
+Zicond tests all bits of B and conditionally masks A in the ALU result path. It does not assert `arith_use_o`. Its result uses the same holding and cancellation logic as the base operations. The comparator and mask are elaborated only with `ISA_ZICOND=1`; codes 9 and 10 otherwise take the zero fallback and must be rejected upstream. See the [Zicond guide](../../../docs/uqu_zicond.md).
 
 Upstream operand selection can use ADD for AUIPC (PC + immediate), LUI
 (zero + immediate), and LSU effective-address generation (base + offset).

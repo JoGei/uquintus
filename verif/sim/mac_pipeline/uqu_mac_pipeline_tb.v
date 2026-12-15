@@ -5,6 +5,7 @@
 // Instruction-level fixture for the internal MAC operation. No ISA encoding is
 // invented here. Real EX, MEM, hazard and GPR blocks share parent-owned slots.
 module uqu_mac_pipeline_tb #(
+    parameter ISA_ZICOND = 0,
     parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
     parameter MUA_FORWARDING = 1,
     parameter MUA_FORWARD_EX_TO_DE = 1,
@@ -96,7 +97,7 @@ module uqu_mac_pipeline_tb #(
         .wb_valid_i(wb_valid_q), .wb_pending_i(2'b01), .wb_rd0_i(wb_rd_q), .wb_rd1_i(5'd0),
         .wb_result_available_i(1'b1), .wb_result_forwardable_i(1'b1), .wb_result_i(wb_data_q), .wb_advance_i(out_ready_i)
     );
-    uqu_stage_ex #(.ISA_M(1), .MUA_MUL(MUA_MUL)) u_ex (
+    uqu_stage_ex #(.ISA_M(1), .ISA_ZICOND(ISA_ZICOND), .MUA_MUL(MUA_MUL)) u_ex (
         .clk_i(clk_i),
         .rst_ni(rst_ni),
         .flush_i(flush_i),

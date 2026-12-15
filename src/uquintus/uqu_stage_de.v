@@ -7,6 +7,7 @@
 module uqu_stage_de #(
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
     parameter ISA_C = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
@@ -242,6 +243,7 @@ module uqu_stage_de #(
     uqu_decoder_select #(
         .ISA_C(ISA_C), .MUA_C_IMPL(MUA_C_IMPL), .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE),
         .ISA_E(ISA_E), .ISA_M(ISA_M), .ISA_ZFINX(ISA_ZFINX),
+        .ISA_ZICOND(ISA_ZICOND),
         .ISA_ZIFENCEI(ISA_ZIFENCEI), .ISA_F(ISA_F), .ISA_A(ISA_A), .DEBUG(DEBUG)
     ) u_decoder_select (
         .instr_i(instr_i), .original_instr_i(original_instr_i), .compressed_i(compressed_i),
@@ -368,6 +370,7 @@ module uqu_stage_de #(
             assign xif_register_rs_valid_o = {XIF_NUM_RS{1'b0}};
         end
         if (((ISA_C != 0) && (ISA_C != 1)) || ((ISA_UMODE != 0) && (ISA_UMODE != 1)) ||
+            ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) ||
             ((XIF != 0) && (XIF != 1)) || ((XIF_NUM_RS != 2) && (XIF_NUM_RS != 3)) ||
             ((XIF_DUALWRITE != 0) && (XIF_DUALWRITE != 1))) begin : gen_invalid
             uqu_stage_de_invalid_configuration invalid_configuration ();

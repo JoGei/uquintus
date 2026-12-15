@@ -5,7 +5,7 @@ ASIC flows. The specification is in [docs/uqu_spec.md](docs/uqu_spec.md).
 
 The [native processor core](verif/sim/core/README.md) connects all five stages
 with core-owned pipeline registers, hazards, PMP and control. Native execution
-supports the implemented E/M/C, M/U, PMP and Zifencei configurations plus the
+supports the implemented E/M/C, M/U, PMP, [Zicond](docs/uqu_zicond.md) and Zifencei configurations plus the
 initial standard-channel XIF profile and scalar Zfinx through CVFPU/FPnew.
 Core debug remains unfinished and rejects enabled elaboration.
 Hart identity is the 32-bit `HART_ID` elaboration parameter, default zero,

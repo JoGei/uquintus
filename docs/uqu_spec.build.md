@@ -414,7 +414,7 @@ joining combined selections and `_` separating fields. The optional enabled-only
 
 | Field | Label form | Parameter selection |
 | --- | --- | --- |
-| ISA | `uqu_rv32{i,e}[m][c]_zicsr[_zifencei][_zfinx]` | `ISA_E` chooses `e` instead of `i`; the remaining optional tokens follow their corresponding ISA parameters. Zicsr is always present. |
+| ISA | `uqu_rv32{i,e}[m][c]_zicsr[_zicond][_zifencei][_zfinx]` | `ISA_E` chooses `e` instead of `i`; the remaining optional tokens follow their corresponding ISA parameters. Zicsr is always present. |
 | Coprocessor | `[_xif-{2rs,3rs}[-dw]]` | `XIF`, `XIF_NUM_RS`, `XIF_DUALWRITE`. |
 | User mode | `[_umode]` | `ISA_UMODE`. |
 | Physical memory protection | `[_pmp]` | `ISA_PMP`. |

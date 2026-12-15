@@ -6,6 +6,7 @@
 // cancellation. This is not the processor's future EX-stage implementation.
 module uqu_exec_arith_tb #(
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
     parameter MUA_DIV = `UQU_DIV_ITERATIVE,
     parameter MUA_MULDIV_ITERUNROLL = 8
@@ -46,7 +47,7 @@ module uqu_exec_arith_tb #(
     assign res_valid_o = select_muldiv_i ? muldiv_res_valid : alu_res_valid;
     assign res_data_o = select_muldiv_i ? muldiv_res_data : alu_res_data;
 
-    uqu_alu u_alu (
+    uqu_alu #(.ISA_ZICOND(ISA_ZICOND)) u_alu (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .req_valid_i(req_valid_i && !select_muldiv_i), .req_ready_o(alu_req_ready),
         .req_op_i(req_op_i), .req_a_i(req_a_i), .req_b_i(req_b_i),

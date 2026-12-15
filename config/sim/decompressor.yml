@@ -7,6 +7,7 @@ parameters:
   - MUA_C_DECOMPRESS_STAGE
   - ISA_E
   - ISA_M
+  - ISA_ZICOND
   - ISA_ZFINX
 tests:
   - directed

@@ -9,6 +9,7 @@ module uqu_core #(
     parameter [31:0] HART_ID = 32'd0,
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_C = 0,
     parameter ISA_ZFINX = 0,
     parameter ISA_F = 0,
@@ -355,6 +356,7 @@ module uqu_core #(
         .wb_result_available_i(wb_forwardable), .wb_result_forwardable_i(wb_forwardable), .wb_result_i(wb_forward_data), .wb_advance_i(wb_fire)
     );
     uqu_stage_de #(
+        .ISA_ZICOND(ISA_ZICOND),
         .ISA_E(ISA_E), .ISA_M(ISA_M), .MUA_MUL(MUA_MUL), .ISA_C(ISA_C), .ISA_ZFINX(ISA_ZFINX), .ISA_ZIFENCEI(ISA_ZIFENCEI),
         .ISA_F(ISA_F), .ISA_A(ISA_A), .ISA_UMODE(ISA_UMODE), .MUA_C_IMPL(MUA_C_IMPL), .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE),
         .XIF(XIF), .XIF_NUM_RS(XIF_NUM_RS), .XIF_DUALWRITE(XIF_DUALWRITE), .DEBUG(DEBUG)
@@ -382,6 +384,7 @@ module uqu_core #(
         .xif_register_id_o(xif_register_id_o), .xif_register_rs_o(xif_register_rs_o), .xif_register_rs_valid_o(xif_register_rs_valid_o)
     );
     uqu_stage_ex #(
+        .ISA_ZICOND(ISA_ZICOND),
         .MUA_FPU_PIPE_REGS_FMA(MUA_FPU_PIPE_REGS_FMA),
         .MUA_FPU_PIPE_REGS_DIVSQRT(MUA_FPU_PIPE_REGS_DIVSQRT),
         .MUA_FPU_PIPE_REGS_NONCOMP(MUA_FPU_PIPE_REGS_NONCOMP),
@@ -666,7 +669,7 @@ module uqu_core #(
             end
         end
         // Reserved features still require their backend or core integration.
-        if ((ISA_F != 0) || (ISA_A != 0) ||
+        if ((ISA_F != 0) || (ISA_A != 0) || ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) ||
             (DEBUG != 0) || (MUA_HARDENED != 0)) begin : gen_unsupported
             uqu_core_unsupported_feature invalid_configuration ();
         end

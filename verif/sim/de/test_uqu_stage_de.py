@@ -57,6 +57,65 @@ class DETest(uvm_test):
         self.logger.info('%d DE observations checked: %s', self.checks, self.p)
 
 
+class ZicondTest(DETest):
+    async def run_phase(self):
+        self.raise_objection()
+        enabled = bool(self.p.get('ISA_ZICOND', 0))
+        for funct3, operation in ((5, 9), (7, 10)):
+            encoding = word(funct3=funct3, upper=7)
+            await self.reset()
+            if enabled:
+                for ready, guaranteed in itertools.product(range(4), repeat=2):
+                    for condition in (0, 0x80000000):
+                        r = await self.check(instr=encoding, rs0=0x95A63F81,
+                            rs1=condition, rs_ready=ready, rs_ex_guaranteed=guaranteed,
+                            xif_issue_ready=1, xif_issue_accept=1)
+                        assert r['rs_ex_used'] == 3 and not r['rs_need_now']
+                        assert bool(r['valid']) == ((ready | guaranteed) == 3)
+                        assert r['rs_captured'] == ready and not r['exception_valid']
+                        assert (r['fu'], r['op']) == (0, operation)
+                        assert not r['xif_issue_valid'], 'enabled native operation offered to XIF'
+                # Masking the result never removes a register from the ISA;
+                # RV32E errors must stay native faults and cannot be offloaded.
+                if self.p['ISA_E']:
+                    for rd, rs1, rs2 in ((16, 1, 0), (0, 16, 0), (0, 0, 16)):
+                        illegal = word(rd=rd, rs1=rs1, rs2=rs2, funct3=funct3, upper=7)
+                        r = await self.check(instr=illegal, rs_ready=0,
+                            xif_issue_ready=1, xif_issue_accept=1)
+                        assert r['exception_valid'] and r['exception_cause'] == 2
+                        assert r['exception_tval'] == illegal and not r['xif_issue_valid']
+                        assert not r['rs_used'] and not r['rd_pending']
+            elif not self.p['XIF']:
+                r = await self.check(instr=encoding, rs_ready=0)
+                assert r['valid'] and r['exception_valid'] and r['exception_cause'] == 2
+                assert r['exception_tval'] == encoding and not r['rs_used'] and not r['rd_pending']
+            else:
+                # A disabled native extension follows the existing unknown
+                # instruction XIF policy, including precise rejected-offer cleanup.
+                for accept in (0, 1):
+                    await self.reset()
+                    request = inputs(instr=encoding, ready=0, xif_issue_ready=1,
+                        xif_issue_accept=accept, xif_issue_register_read=3,
+                        xif_issue_writeback=1, xif_register_ready=1)
+                    r = await self.check(request, edge=True)
+                    assert r['xif_issue_valid'] and not r['native']
+                    r = await self.check(request)
+                    assert r['xif_issued'] and not r['xif_issue_valid']
+                    assert r['xif_accepted'] == accept
+                    if accept:
+                        assert r['valid'] and r['wb_kind'] == 3 and not r['exception_valid']
+                    else:
+                        assert r['exception_valid'] and r['exception_cause'] == 2
+                        assert r['exception_tval'] == encoding and r['xif_cleanup_valid']
+        self.report()
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=1000, timeout_unit='us')
+async def zicond(_dut):
+    await uvm_root().run_test(ZicondTest)
+
+
 class NativeTest(DETest):
     async def run_phase(self):
         self.raise_objection()

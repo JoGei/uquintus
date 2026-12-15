@@ -7,6 +7,7 @@
 module uqu_decoder #(
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_ZFINX = 0,
     parameter ISA_ZIFENCEI = 0,
     parameter ISA_F = 0,
@@ -52,6 +53,7 @@ module uqu_decoder #(
     wire [31:0] imm_j = {{11{instr_i[31]}}, instr_i[31], instr_i[19:12],
                          instr_i[20], instr_i[30:21], 1'b0};
     wire rounding_valid = (funct3 <= `UQU_RM_RMM) || (funct3 == `UQU_RM_DYN);
+    wire zicond_match;
     reg native_match;
     reg [2:0] rs_used;
     reg rd_we;
@@ -163,13 +165,16 @@ module uqu_decoder #(
                 native_match = (funct7 == `UQU_FUNCT7_BASE) ||
                     ((funct7 == `UQU_FUNCT7_SUB_SRA) &&
                      ((funct3 == `UQU_FUNCT3_ADD_SUB) || (funct3 == `UQU_FUNCT3_SRL_SRA))) ||
-                    ((ISA_M == 1) && (funct7 == `UQU_FUNCT7_M));
+                    ((ISA_M == 1) && (funct7 == `UQU_FUNCT7_M)) || zicond_match;
                 rs_used = `UQU_RS1_RS2;
                 rd_we = 1'b1;
                 fu = (funct7 == `UQU_FUNCT7_M) ? `UQU_FU_MULDIV : `UQU_FU_ALU;
                 a_select = `UQU_A_RS1;
                 b_select = `UQU_B_RS2;
                 operation = {1'b0, (funct7 == `UQU_FUNCT7_SUB_SRA), funct3};
+                if (zicond_match)
+                    operation = (funct3 == `UQU_FUNCT3_CZERO_EQZ) ?
+                                {1'b0, `UQU_ALU_CZERO_EQZ} : {1'b0, `UQU_ALU_CZERO_NEZ};
             end
             `UQU_OPCODE_MISC_MEM: begin
                 // Reserved fm/rd/rs1 fields do not denote register operands.
@@ -338,7 +343,14 @@ module uqu_decoder #(
     assign rm_o = illegal_o ? `UQU_RM_RNE : rm;
 
     generate
+        if (ISA_ZICOND == 1) begin : gen_zicond
+            assign zicond_match = (funct7 == `UQU_FUNCT7_ZICOND) &&
+                ((funct3 == `UQU_FUNCT3_CZERO_EQZ) || (funct3 == `UQU_FUNCT3_CZERO_NEZ));
+        end else begin : gen_no_zicond
+            assign zicond_match = 1'b0;
+        end
         if (((ISA_E != 0) && (ISA_E != 1)) || ((ISA_M != 0) && (ISA_M != 1)) ||
+            ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) ||
             ((ISA_ZFINX != 0) && (ISA_ZFINX != 1)) ||
             ((ISA_ZIFENCEI != 0) && (ISA_ZIFENCEI != 1)) ||
             ((DEBUG != 0) && (DEBUG != 1)) || (ISA_F != 0) || (ISA_A != 0)) begin : GEN_UNSUPPORTED

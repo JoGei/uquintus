@@ -1,16 +1,19 @@
 """Mathematical execution models shared by arithmetic component scoreboards."""
 
 MASK = (1 << 32) - 1
-# ALU funct3 with a normalized modifier bit for SUB/SRA.
+# Base operations use funct3 with a normalized modifier for SUB/SRA;
+# conditional zero uses otherwise unused internal operation slots.
 ALU_OPS = {'add': 0, 'sll': 1, 'slt': 2, 'sltu': 3, 'xor': 4,
-           'srl': 5, 'or': 6, 'and': 7, 'sub': 8, 'sra': 13}
+           'srl': 5, 'or': 6, 'and': 7, 'sub': 8, 'sra': 13,
+           'czero.eqz': 9, 'czero.nez': 10}
+ZICOND_OPS = (ALU_OPS['czero.eqz'], ALU_OPS['czero.nez'])
 
 
 def signed(value):
     return value - (1 << 32) if value & (1 << 31) else value
 
 
-def alu_result(op, a, b):
+def alu_result(op, a, b, zicond=False):
     """RV32 results independent of RTL sharing, carry bits, or shift wiring."""
     amount = b % 32
     if op == ALU_OPS['add']:
@@ -33,6 +36,10 @@ def alu_result(op, a, b):
         result = a | b
     elif op == ALU_OPS['and']:
         result = a & b
+    elif zicond and op == ALU_OPS['czero.eqz']:
+        result = a if b != 0 else 0
+    elif zicond and op == ALU_OPS['czero.nez']:
+        result = a if b == 0 else 0
     else:
         result = 0
     return result & MASK

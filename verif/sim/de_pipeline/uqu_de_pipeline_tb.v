@@ -5,6 +5,7 @@
 module uqu_de_pipeline_tb #(
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_C = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
     parameter MUA_C_DECOMPRESS_STAGE = `UQU_C_DECOMPRESS_IF,
@@ -304,7 +305,7 @@ module uqu_de_pipeline_tb #(
     );
     uqu_stage_de #(
         .ISA_E(ISA_E),
-        .ISA_M(ISA_M),
+        .ISA_M(ISA_M), .ISA_ZICOND(ISA_ZICOND),
         .ISA_C(ISA_C),
         .MUA_C_IMPL(MUA_C_IMPL),
         .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE),

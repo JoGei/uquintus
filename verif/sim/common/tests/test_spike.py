@@ -114,6 +114,11 @@ class SpikeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'PMP'):
             spike.validate_profile([reset, instruction()], dict(self.config, ISA_PMP=1), self.image)
 
+    def test_unqualified_zicond_profile_is_rejected(self):
+        reset = dict(type='reset', epoch=0)
+        with self.assertRaisesRegex(ValueError, 'Zicond'):
+            spike.validate_profile([reset, instruction()], dict(self.config, ISA_ZICOND=1), self.image)
+
     def test_discovery_precedence_and_qualification(self):
         directory = self.path / 'bin'
         directory.mkdir()

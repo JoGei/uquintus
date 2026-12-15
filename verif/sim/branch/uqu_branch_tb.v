@@ -2,6 +2,7 @@
 
 // Direct branch tests plus a decoder-fed sibling, all combinational.
 module uqu_branch_tb #(
+    parameter ISA_ZICOND = 0,
     parameter ISA_C = 0
 ) (
     input wire [1:0] branch_i,
@@ -37,7 +38,7 @@ module uqu_branch_tb #(
         .illegal_o(illegal_o), .misaligned_o(misaligned_o)
     );
 
-    uqu_decoder u_decoder (
+    uqu_decoder #(.ISA_ZICOND(ISA_ZICOND)) u_decoder (
         .instr_i(instr_i), .native_o(), .illegal_o(dec_illegal_o), .illegal_reg_o(),
         .rs_used_o(), .rs1_o(), .rs2_o(), .rs3_o(), .rd_we_o(), .rd_o(),
         .imm_o(dec_imm_o), .fu_o(), .op_o(), .a_sel_o(), .b_sel_o(),

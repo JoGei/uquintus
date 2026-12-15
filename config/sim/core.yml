@@ -10,6 +10,7 @@ parameters:
   - ISA_E
   - ISA_M
   - ISA_C
+  - ISA_ZICOND
   - ISA_ZFINX
   - ISA_F
   - ISA_A
@@ -47,6 +48,7 @@ parameters:
   - MUA_FPU_PIPE_CONFIG
   - MUA_FPU_DIVSQRT
 tests:
+  - zicond
   - mul_split
   - hart_id
   - csrs

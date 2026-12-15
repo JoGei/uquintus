@@ -22,6 +22,93 @@ def custom_word(rd=6, a=1, b=2, op=0):
     return b << 20 | a << 15 | op << 12 | rd << 7 | 0x0b
 
 
+class ZicondTest(CoreTest):
+    async def run_phase(self):
+        self.raise_objection()
+        self.skip_handler()
+        self.memory_timing = dict(imem_latency=1, dmem_latency=8)
+        self.random_wait = False
+        program = self.setup_traps()
+        conditional_pcs = set()
+
+        def load_immediate(rd, value):
+            value &= MASK
+            return [((value + 0x800) & 0xFFFFF000) | rd << 7 | 0x37,
+                    ins_i(rd, rd, value & 0xFFF)]
+
+        def append_conditional(rd, rs1, rs2, funct3):
+            pc = BOOT + 4*len(program)
+            instruction = ins_r(rd, rs1, rs2, funct3, 7)
+            program.append(instruction)
+            conditional_pcs.add(pc)
+            if not self.params.get('ISA_ZICOND', 0) or (self.params['ISA_E'] and max(rd, rs1, rs2) >= 16):
+                self.expected_faults[pc] = (2, instruction)
+
+        program += load_immediate(8, 0x2000)
+        self.data(0x2000, 0x80000000)
+        self.data(0x2004, 0)
+        self.data(0x2008, 0xC5A37E91)
+        if self.params.get('ISA_ZICOND', 0):
+            for a, b in ((0, 0), (0x12345678, 0), (0x95A63F81, 1),
+                         (0xC5A37E91, 0x80000000), (MASK, MASK)):
+                program += load_immediate(1, a) + load_immediate(2, b)
+                append_conditional(3, 1, 2, 5)
+                append_conditional(4, 1, 2, 7)
+                # Adjacent ALU, store-data, load and branch consumers all use
+                # the produced conditional words through the normal hazards.
+                program += [ins_r(5, 3, 4, 4), ins_s(8, 3, 32), ins_s(8, 4, 36),
+                            ins_i(6, 8, 32, 2, 3), ins_r(7, 6, 4, 4),
+                            ins_b(5, 7, 8), 0]
+            for funct3 in (5, 7):
+                for b in (0, 0x80000000):
+                    for rd, rs1, rs2 in ((1, 1, 2), (2, 1, 2), (3, 1, 1),
+                                        (1, 1, 1), (0, 1, 2), (3, 0, 2),
+                                        (3, 1, 0), (0, 0, 0)):
+                        program += load_immediate(1, 0xD3579BDF) + load_immediate(2, b)
+                        append_conditional(rd, rs1, rs2, funct3)
+                        program.append(ins_i(9, rd, 1))
+                # Load-use dependencies on each source, including a loaded
+                # high-bit-only condition followed by a loaded zero condition.
+                for offset in (0, 4):
+                    program += load_immediate(1, 0xC5A37E91)
+                    program.append(ins_i(2, 8, offset, 2, 3))
+                    append_conditional(3, 1, 2, funct3)
+                    program += [ins_i(1, 8, 8, 2, 3)]
+                    append_conditional(4, 1, 2, funct3)
+                    program.append(ins_r(9, 3, 4))
+            # Both source and destination E restrictions remain architectural
+            # faults, even if a conditional result would have been zero.
+            if self.params['ISA_E']:
+                for rd, rs1, rs2 in ((16, 1, 2), (3, 16, 0), (0, 0, 16)):
+                    for funct3 in (5, 7):
+                        append_conditional(rd, rs1, rs2, funct3)
+        else:
+            program += load_immediate(1, 0xC5A37E91) + load_immediate(2, 0)
+            program.append(ins_i(7, 0, 99))
+            for funct3 in (5, 7):
+                for rd in (0, 7):
+                    append_conditional(rd, 1, 2, funct3)
+        end = self.put(BOOT, program)
+        assert end < HANDLER, 'test program overlaps the trap handler'
+        self.put(end, [ins_j(0, 0)])
+        await self.reset()
+        await self.finish(end)
+        retired = conditional_pcs.intersection(self.retired)
+        assert retired == conditional_pcs - self.expected_faults.keys()
+        assert len(self.faults) == len(self.expected_faults)
+        assert not self.accesses and self.regs[0] == 0
+        if not self.params.get('ISA_ZICOND', 0):
+            assert self.regs[7] == 99, 'disabled conditional zero modified its destination'
+        self.logger.info('Zicond: %d conditional retirements, %d precise illegal traps',
+                         len(retired), len(self.faults))
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=1000, timeout_unit='us')
+async def zicond(_dut):
+    await uvm_root().run_test('ZicondTest')
+
+
 class SplitMultiplyTest(CoreTest):
     async def cycle(self, *args, **kwargs):
         o = await super().cycle(*args, **kwargs)

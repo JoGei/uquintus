@@ -1,5 +1,7 @@
 # Spike differential reference
 
+Enabled `ISA_ZICOND` configurations are currently rejected by this pinned reference profile. Use the native Zicond regressions described in the [extension guide](../../docs/uqu_zicond.md); external differential qualification is separate work.
+
 The ELF flow can run the externally supplied Spike simulator after successful
 native simulation. The native Python instruction/CSR oracle remains active.
 `REFERENCE=none` is the default; select `REFERENCE=spike` explicitly:

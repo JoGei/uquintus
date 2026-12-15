@@ -263,6 +263,8 @@ def source_registers(insn):
 
 
 def validate_profile(records, config, image):
+    if config.get('ISA_ZICOND', 0):
+        raise ValueError('Zicond is not qualified in the pinned Spike profile; use native checking')
     if config.get('HART_ID',0)>0x7fffffff:
         raise ValueError('Pinned Spike --hartids parser accepts signed 32-bit IDs only; use native checking for HART_ID above 0x7fffffff')
     if any(config.get(k, 0) for k in ('ISA_PMP', 'ISA_F', 'ISA_A', 'XIF', 'DEBUG', 'MUA_HARDENED')):
