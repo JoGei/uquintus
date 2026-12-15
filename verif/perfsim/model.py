@@ -22,6 +22,8 @@ def describe(config, imem_latency=1, dmem_latency=1, catalog=None, contract="que
     for name in ('MUA_FORWARD_WB_TO_DE', 'MUA_FORWARD_WB_TO_EX'):
         if config['MUA_FORWARDING'] and config[name]:
             raise ValueError(f'{name}=1 has no qualified live-WB perfsim model; use RTL simulation')
+    if not config['MUA_LSU_RESPONSE_BUFFER']:
+        raise ValueError('MUA_LSU_RESPONSE_BUFFER=0 has no qualified response-storage perfsim model; use RTL simulation')
     for name in ('ISA_ZFINX', 'ISA_F', 'ISA_A',
                  'ISA_ZIFENCEI', 'XIF', 'DEBUG', 'MUA_HARDENED'):
         if config[name]:

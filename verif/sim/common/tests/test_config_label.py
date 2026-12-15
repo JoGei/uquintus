@@ -89,14 +89,15 @@ class ConfigurationLabelTests(unittest.TestCase):
                 self.assertEqual(disabled, BASE_LABEL.replace(
                     "mua-fw:ex2de+mem2de+mem2ex+wb2ex+wb2de", "mua-fw:none"))
 
-    def test_generic_wb_paths_are_independent(self):
-        for de, ex in itertools.product((0, 1), repeat=2):
+    def test_generic_wb_paths_and_response_storage_are_distinct(self):
+        for de, ex, buffer in itertools.product((0, 1), repeat=3):
             config = dict(self.base, MUA_FORWARD_WB_TO_DE=de,
-                          MUA_FORWARD_WB_TO_EX=ex)
+                          MUA_FORWARD_WB_TO_EX=ex, MUA_LSU_RESPONSE_BUFFER=buffer)
             label = configuration_label(config)
             paths = label.split("_mua-fw:")[1].split("_")[0].split("+")
             self.assertEqual("wb2de" in paths, bool(de))
             self.assertEqual("wb2ex" in paths, bool(ex))
+            self.assertEqual("mua-lsu-response:buffer" in label, bool(buffer))
             self.assertNotIn("mua-load-fw:", label)
             self.assertIn("_mua-fw:none_", configuration_label(dict(config, MUA_FORWARDING=0)))
 

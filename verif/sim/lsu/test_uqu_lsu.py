@@ -1,6 +1,7 @@
 """Request/grant fast path and independent WB response ownership."""
 
 import os
+import json
 import random
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ class LsuTest(uvm_test):
         self.dut = cocotb.top
         self.memory = ByteMemory()
         self.rng = random.Random(int(os.environ['RANDOM_SEED']))
+        self.response_buffer = json.loads(os.environ['UQU_COMPONENT_PARAMS'])['MUA_LSU_RESPONSE_BUFFER']
 
     async def settle(self):
         await Timer(1, units='ns')
@@ -55,6 +57,8 @@ class LsuTest(uvm_test):
 
     async def transaction(self, req, delay=0, response_delay=0, hold=0, error=False):
         d = self.dut
+        # Without response storage the parent accepts every response on arrival.
+        hold = hold if self.response_buffer else 0
         self.drive(req)
         d.req_valid_i.value = 1
         d.res_ready_i.value = 0
@@ -95,6 +99,8 @@ class LsuTest(uvm_test):
         assert self.result() == expected
         if not req['we']:
             assert int(d.res_load_data_o.value) == self.memory.result(req, False)[0]
+        if not self.response_buffer:
+            assert not int(d.res_forward_data_o.value)
         await self.edge()
         d.dmem_rvalid_i.value = 0
         d.dmem_rdata_i.value = raw ^ 0xFFFFFFFF
@@ -126,6 +132,7 @@ class DirectedTest(LsuTest):
                                                       wdata=0x89ABCDEF, access_fault=denied), hold=2)
         for we in (0, 1):
             await self.transaction(access(we=we), error=True)
+            await self.transaction(access(we=we), hold=3, error=True)
             await self.transaction(access(we=we, access_fault=1))
         self.drop_objection()
 

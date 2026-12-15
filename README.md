@@ -202,17 +202,30 @@ core omits later EX bypass muxes when the configured DE routes require capture
 before admission, and retains them for deferred operands where needed. This
 specialization applies with DE operand retention enabled or disabled.
 
-The LSU retains fallback response data/error/valid when WB cannot consume a
-completion immediately. A ready WB can consume the live response directly;
-buffering does not insert a mandatory response cycle. Operand forwarding is
-independent of this response-storage and architectural commitment contract.
+`MUA_LSU_RESPONSE_BUFFER=0` is the default and omits the fallback response
+registers. This relies on the integrated core accepting each live response: the
+request reserves WB ownership, commit is enabled, and traps/interrupts drain the
+older memory operation. Set `MUA_LSU_RESPONSE_BUFFER=1` when a parent can stall
+WB after issuing a request: the buffer then retains the arriving data, error and
+valid state until consumption. Native DMEM has no response-ready signal.
+Both settings allow immediate response-to-GPR commitment; enabling the buffer
+does not insert a mandatory cycle. Request, pending and cancellation state remain
+in either mode. Buffering and generic WB forwarding are independent.
+
+Connecting the current XIF interface does not itself require that buffer. LSU
+and XIF instructions occupy the same in-order WB slot; while LSU owns it, the
+coprocessor sees `xif_result_ready_o=0` and retains its result. A future design
+that arbitrates the GPR write port or delays LSU retirement after an accepted
+request must preserve response capacity, for example with the buffer enabled.
 
 Use `rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and `rv32i_wb_both`
-to compare WB route selection. `rv32i` enables both routes. Generic forwarding
-trades fewer load-dependent waits for a combinational memory-response path
-through WB into DE/EX; measure timing separately from cycle counts. Abstract
-perfsim still rejects effective WB routes; use native RTL flows for the default
-configuration.
+to compare WB route selection with the buffer absent. `rv32i` enables both routes;
+`rv32i_lsu_response_buffer` adds fallback buffering to that default, while
+`rv32i_wb_none_buffered` retains buffering with both WB routes disabled.
+Generic forwarding trades fewer load-dependent waits for a combinational
+memory-response path through WB into DE/EX; measure timing separately from
+cycle counts. Abstract perfsim still rejects effective WB routes and the
+buffer-free setting; use native RTL flows for the default configuration.
 
 Instruction fetch tracks two ordered outstanding requests and reserves response
 storage before presenting each request. The default frontend has no

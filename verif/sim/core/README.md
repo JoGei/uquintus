@@ -116,13 +116,21 @@ as well as load results on that route.
 The late MEM multiply-accumulate operand remains on its registered forwarding
 contract. CSR results become available at successful WB commit.
 
-The integrated controller consumes each legal live response immediately or
-drains it if canceled; it does not backpressure an ordinary LSU WB owner.
-A passive monitor in `uqu_core_tb.sv` checks this obligation in all core and
-checked ELF simulations, together with WB ownership and successful load
-commitment on the response edge. The LSU's fallback response storage remains
-available to independently backpressured parents; this monitor is simulation
-evidence for the current core integration, not a formal proof.
+`MUA_LSU_RESPONSE_BUFFER=0` is the default and omits LSU fallback response
+data/error/valid registers. Set it to one for independently backpressured
+response sinks; it is separate from generic WB forwarding. The integrated controller always consumes a legal
+live response immediately, or drains it if canceled; it does not backpressure
+an ordinary LSU WB owner. A passive monitor in `uqu_core_tb.sv` checks this
+obligation in all core and checked ELF simulations, including when buffering is
+enabled. It also checks WB ownership and successful load commitment on the
+response edge. This is simulation evidence for the current integration, not a
+formal proof or permission for an arbitrary standalone LSU parent to stall.
+
+Current XIF attachment preserves this invariant: an older XIF WB owner blocks
+new LSU requests, and an LSU WB owner keeps `xif_result_ready_o` low. The
+coprocessor retains its result until its instruction owns WB. Future shared
+writeback arbitration or retirement backpressure may require enabling the LSU
+buffer; native DMEM cannot backpressure a response once issued.
 
 WB faults and MRET redirect through the controller. WB is not flushed by its
 own accepted event; its boundary is cleared by accepted transfer. Younger
@@ -144,7 +152,7 @@ make test COMPONENT=core CONFIG=rv32i_pmp
 make test COMPONENT=core CONFIG=rv32i_retained
 make test COMPONENT=core CONFIG=rv32i_zifencei
 make test COMPONENT=core CONFIG=rv32i_xif TEST=xif
-make test COMPONENT=core CONFIG=rv32i_wb_both TEST=load_bypass
+make test COMPONENT=core CONFIG=rv32i_lsu_response_buffer TEST=load_bypass
 make lint COMPONENT=core CONFIG=rv32i
 ```
 

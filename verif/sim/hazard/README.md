@@ -88,7 +88,7 @@ read; unresolved EX operands have no register-file reread and remain blocked.
 switches remain independent beneath that master switch. `MUA_FORWARD_WB_TO_DE`
 and `MUA_FORWARD_WB_TO_EX` both default to one and control every eligible
 primary WB result, including live or retained LSU load responses. Their value
-does not change LSU response storage or architectural load commitment.
+does not depend on the independent LSU response-buffer storage option.
 
 An available result is forwardable only when its separate forwardable bit and
 route enable also hold. Core integration must keep faulting producer hazards

@@ -5,7 +5,8 @@
 // instruction identity, validity, and the core-wide PMP block.
 module uqu_stage_mem #(
     parameter ISA_M = 0,
-    parameter MUA_MUL = `UQU_MUL_DADDA_MAC
+    parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
+    parameter MUA_LSU_RESPONSE_BUFFER = 0
 ) (
     input  wire        clk_i,
     input  wire        rst_ni,
@@ -134,7 +135,9 @@ module uqu_stage_mem #(
         end
     end
 
-    uqu_lsu u_lsu (
+    uqu_lsu #(
+        .MUA_LSU_RESPONSE_BUFFER(MUA_LSU_RESPONSE_BUFFER)
+    ) u_lsu (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .res_flush_i(lsu_res_flush_i || cancel_response_q),
         .req_valid_i(lsu_req_valid), .req_ready_o(lsu_req_ready),

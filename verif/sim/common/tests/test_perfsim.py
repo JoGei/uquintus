@@ -38,6 +38,7 @@ class PerfsimTests(unittest.TestCase):
             config = yaml.safe_load(path.read_text())
             if isinstance(config, dict) and 'MUA_FORWARDING' in config:
                 config['MUA_FORWARDING'] = 0
+                config['MUA_LSU_RESPONSE_BUFFER'] = 1
                 (self.fixture_root/'config'/path.name).write_text(yaml.safe_dump(config))
         override = patch.object(config_frontend, 'ROOT', self.fixture_root)
         override.start()
@@ -101,7 +102,7 @@ class PerfsimTests(unittest.TestCase):
         # Disabled paths do not require a model when forwarding is globally off.
         describe(dict(self.config, MUA_FORWARDING=0, MUA_FORWARD_MEM_TO_DE=0))
 
-    def test_live_wb_routes_require_rtl_until_modeled(self):
+    def test_live_wb_and_response_storage_require_rtl_until_modeled(self):
         for contract in ('queue', 'map_dse'):
             for name in ('MUA_FORWARD_WB_TO_DE', 'MUA_FORWARD_WB_TO_EX'):
                 config = dict(self.config, MUA_FORWARDING=1,
@@ -110,6 +111,8 @@ class PerfsimTests(unittest.TestCase):
                 with self.subTest(contract=contract, name=name):
                     with self.assertRaisesRegex(ValueError, name + '=1.*RTL'):
                         describe(config, contract=contract)
+            with self.assertRaisesRegex(ValueError, 'MUA_LSU_RESPONSE_BUFFER=0.*RTL'):
+                describe(dict(self.config, MUA_LSU_RESPONSE_BUFFER=0), contract=contract)
         # Generic WB routes are inactive under the master, even if selected.
         describe(dict(self.config, MUA_FORWARDING=0,
                       MUA_FORWARD_WB_TO_DE=1, MUA_FORWARD_WB_TO_EX=1))

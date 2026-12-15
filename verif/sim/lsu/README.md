@@ -33,9 +33,9 @@ selected, extended load result, or zero for stores/errors. The
 original effective address. Both stores and loads require a response, at least
 one cycle after grant. There is no response-ready bus signal, timeout or retry.
 
-A response can retire/write the GPR file in its arrival cycle. A blocked WB
-makes the LSU capture data/status exactly once and hold the completion despite
-bus input changes.
+A response can retire/write the GPR file in its arrival cycle. With optional
+`MUA_LSU_RESPONSE_BUFFER=1`, a blocked WB makes the LSU capture data/status
+exactly once and hold the completion despite bus input changes.
 `res_registered_o` is high only for such buffered data.
 
 `res_forward_data_o` exposes the existing buffered-result register directly,
@@ -47,6 +47,16 @@ forwarding it. This adds no storage or latency; stale/invalid contents are ignor
 the retained word when one exists or the live bus word otherwise. Generic
 WB-to-DE/EX1 routes consume it only with WB's successful commitment
 qualifier. It never replaces the separate registered candidate for late MAC C.
+
+With default `MUA_LSU_RESPONSE_BUFFER=0`, the response data, error and valid registers
+are absent from elaboration. `res_registered_o` and `res_forward_data_o` are
+zero. The parent must consume every surviving live response on its arrival
+edge, including fault responses; canceled owners still drain without effects.
+A standalone parent with an independently backpressured response sink must
+select `MUA_LSU_RESPONSE_BUFFER=1`; the module default provides no buffer.
+Request holding, pending ownership, effective address/operation and cancellation
+state remain. Operand forwarding is a separate option; buffer removal alone
+does not make the load visible to younger instructions before GPR commitment.
 
 There is one accepted outstanding transaction. A successful consumed response
 may overlap the next grant, giving one operation per clock with next-cycle
@@ -69,6 +79,7 @@ late pre-reset responses from reaching a new instruction.
 
 ```sh
 make test COMPONENT=lsu CONFIG=rv32i
+make test COMPONENT=lsu CONFIG=rv32i_lsu_response_buffer
 make lint COMPONENT=lsu CONFIG=rv32i
 ```
 
@@ -77,3 +88,7 @@ byte lanes and extension against a byte-memory model. Randomized accesses vary
 grant/response latency, response stalls, data, denial and bus errors. Control
 tests check consecutive grant/response overlap, error containment, persistent
 canceled requests, separate MEM/WB cancellation, reset and unsolicited responses.
+The buffer-free preset exercises the same load extensions, faults, variable
+latencies and cancellation with acceptance on arrival. Backpressure cases are
+only legal with `MUA_LSU_RESPONSE_BUFFER=1`; full-core tests check the integration's
+always-consume-or-discard invariant in both modes.

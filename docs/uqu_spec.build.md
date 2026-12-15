@@ -297,10 +297,17 @@ retention; it otherwise matches `rv32i`.
 All presets explicitly state generic WB destination switches
 `MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX`, both defaulting to one under
 `MUA_FORWARDING`. They forward qualified WB results regardless of producer,
-including live and buffered load responses. The complete presets
-`rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and `rv32i_wb_both` select neither
-route, DE only, EX only, and both routes. Baseline `rv32i` enables both routes.
-The LSU retains its fallback response buffer in every configuration.
+including live and buffered load responses. Independent `MUA_LSU_RESPONSE_BUFFER`
+defaults to zero, omitting fallback response storage under the integrated core's
+immediate-consumption contract. Set it to one for parents that may stall the
+response sink; both modes retain immediate response-to-WB fall-through.
+The complete presets `rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and
+`rv32i_wb_both` select neither route, DE only, EX only, and both routes, all with
+response buffering disabled. Baseline `rv32i` enables both routes without the
+buffer. `rv32i_lsu_response_buffer` enables both routes with the buffer;
+`rv32i_wb_none_buffered` disables both routes and retains the buffer. Removed
+load-specific and inverted storage parameter names are rejected as unknown keys
+rather than silently ignored.
 Generated headers shall use the applicable build output directory
 in [build, Section 6](uqu_spec.build.md#6-build-output-naming). Selector definitions shall not supply implicit hardware
 configuration defaults: each configuration shall still set all parameters.
@@ -428,6 +435,7 @@ joining combined selections and `_` separating fields. The optional enabled-only
 | Debug | `[_dbg]` | `DEBUG`. |
 | General-purpose register file | `_mua-gpr:{ff,latch}` | `MUA_REGFILE_IMPL`. |
 | Forwarding | `_mua-fw:none` or enabled tokens `ex2de`, `mem2de`, `mem2ex`, `wb2ex`, `wb2de` joined by `+` | Master `MUA_FORWARDING`, followed by enabled individual forwarding paths in the displayed order; both WB routes have independent switches. |
+| LSU response storage | `[_mua-lsu-response:buffer]` | `MUA_LSU_RESPONSE_BUFFER=1`; retain fallback response data/error/valid storage. Absence of the token denotes the default buffer-free mode. |
 | DE operand retention | `[_mua-opret]` | `MUA_DE_OPERAND_RETENTION`; this describes operand retention rather than an instruction buffer. |
 | Compressed handling | `[_mua-c:{decompr-if,decompr-de,decode}]` | Present only for `ISA_C=1`; `MUA_C_IMPL` and, for decompression, `MUA_C_DECOMPRESS_STAGE`. |
 | Branch prediction | `_mua-bp:{none,stnt,bimodal+entries<N>}` | `MUA_BRANCH_PREDICTOR`: `none`, `static_not_taken` or `bimodal`. Include `MUA_BP_ENTRIES` only for bimodal mode. |

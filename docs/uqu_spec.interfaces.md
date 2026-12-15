@@ -142,11 +142,20 @@ on under `MUA_FORWARDING`; their meaning is independent of whether the result
 comes from MEM/WB, the LSU buffer, or the live LSU interface. The dedicated
 late-MAC-C route retains its registered-result contract.
 
-LSU captures a blocked WB response independently of pipeline advancement,
-retaining data/error/valid until acceptance because OBI provides no response
-backpressure. A ready WB consumes the live response directly; buffering does
-not insert a mandatory cycle. Cancellation still drains the external transaction
-without architectural effects, preserving request/pending/identity state.
+With optional `MUA_LSU_RESPONSE_BUFFER=1`, LSU captures a blocked WB response
+independently of pipeline advancement. With default `MUA_LSU_RESPONSE_BUFFER=0`,
+response data/error/valid
+storage is absent: the parent must accept every live non-canceled response, since
+OBI provides no response backpressure. The integrated core enforces this by
+reserving WB capacity before the request, transferring ownership on grant,
+keeping commitment enabled and draining the older operation before recovery.
+The response must still arrive no earlier than the cycle after its grant.
+A standalone parent that can withhold response readiness must explicitly enable
+`MUA_LSU_RESPONSE_BUFFER=1`. This retains data/error/valid until acceptance,
+without inserting a mandatory cycle when WB is ready. Current XIF results have
+their own ready handshake and cannot take the single WB slot from its LSU owner.
+Cancellation still drains the external transaction without architectural effects;
+request/pending/identity state is retained in both modes.
 
 This limit applies to the core-facing ports; external caches and memory systems
 may perform multiple downstream transactions internally. Multiple outstanding

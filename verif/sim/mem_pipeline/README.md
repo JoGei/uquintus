@@ -6,6 +6,11 @@ by the verification parent. PC, original instruction, destination, and decoded
 control travel in these parent registers. Only boundary validity resets; payloads
 need no reset. `flush_i` kills MEM/EX-MEM only, leaving older MEM/WB work intact.
 
+This standalone parent explicitly enables `MUA_LSU_RESPONSE_BUFFER=1`: it
+can deassert `out_ready_i` after a memory request has been granted. The buffer
+retains response data, error and validity until the parent accepts completion.
+The integrated core defaults to zero because it guarantees immediate acceptance.
+
 The parent also instantiates one two-port PMP block. Its IF port is unused;
 its MEM port consumes the stage's query and returns its permission result.
 `ISA_PMP` selects that block. Configuration/address inputs are supplied by the

@@ -55,10 +55,11 @@ the late-MAC addend contract: a load can use this view only after buffering.
 It uses `lsu_res_forward_data_i`, so live response data has no path to this
 candidate. Non-LSU availability follows the same rules as the generic view.
 
-The LSU captures a response if WB cannot consume it, preserving data, error
-and validity until acceptance. A ready WB consumes the live response directly,
-without a mandatory buffer cycle. This is independent of whether operand
-forwarding is enabled. Parent cancellation must
+With `MUA_LSU_RESPONSE_BUFFER=1`, the LSU captures a response if WB cannot
+consume it. The default `MUA_LSU_RESPONSE_BUFFER=0` omits this storage and
+requires the parent to guarantee acceptance or cancellation on the arrival
+edge, including errors. This is independent of whether operand forwarding is
+enabled. Parent cancellation must
 also cancel LSU response ownership; the core never cancels its oldest WB memory
 transaction and routes younger MEM flushes separately.
 
@@ -81,7 +82,7 @@ use. Loads use `lsu_res_load_data_i`, selecting a live or retained response
 without gating the data word with completion/fault controls. The dedicated
 registered view uses `lsu_res_forward_data_i` from the existing LSU response
 register; retirement uses `lsu_res_data_i`. No response register or forwarding
-cycle is added by either view; fallback response storage remains independent
+cycle is added by either view, and response-buffer removal remains independent
 of generic WB forwarding configuration.
 CSR results are
 architectural pre-update read values. Held counter queries may change, so CSR

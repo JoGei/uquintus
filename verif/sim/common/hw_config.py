@@ -11,7 +11,7 @@ BOOLEAN_PARAMS = {
     "ISA_E", "ISA_M", "ISA_C", "ISA_ZFINX", "ISA_F", "ISA_A", "ISA_UMODE",
     "ISA_ZIFENCEI", "ISA_PMP", "MUA_FORWARDING", "MUA_FORWARD_EX_TO_DE",
     "MUA_FORWARD_MEM_TO_DE", "MUA_FORWARD_MEM_TO_EX", "MUA_FORWARD_WB_TO_EX",
-    "MUA_FORWARD_WB_TO_DE",
+    "MUA_FORWARD_WB_TO_DE", "MUA_LSU_RESPONSE_BUFFER",
     "MUA_DE_OPERAND_RETENTION", "MUA_HARDENED", "XIF", "XIF_DUALWRITE", "DEBUG",
 }
 CHOICES = {
@@ -111,6 +111,8 @@ def configuration_label(config):
     ) if config[parameter]]
     forwarding = ("+".join(paths) or "none") if config["MUA_FORWARDING"] else "none"
     fields.append(f"mua-fw:{forwarding}")
+    if config["MUA_LSU_RESPONSE_BUFFER"]:
+        fields.append("mua-lsu-response:buffer")
     if config["MUA_DE_OPERAND_RETENTION"]:
         fields.append("mua-opret")
     if config["ISA_C"]:

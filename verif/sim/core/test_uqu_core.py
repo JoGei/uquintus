@@ -798,7 +798,7 @@ class LoadBypassTest(CoreTest):
         Path('load-bypass-timing.json').write_text(json.dumps(dict(
             parameters={name: self.params[name] for name in (
                 'MUA_FORWARDING', 'MUA_FORWARD_WB_TO_DE',
-                'MUA_FORWARD_WB_TO_EX')},
+                'MUA_FORWARD_WB_TO_EX', 'MUA_LSU_RESPONSE_BUFFER')},
             delayed_grant_cycles=self.delayed_grant_cycles, cases=rows), indent=2))
         self.logger.info('Load response to ALU EX transfer (cycles): %s',
                          [(row['image'], row['ex_after_response']) for row in rows

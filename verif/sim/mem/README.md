@@ -38,9 +38,12 @@ validation/payload cannot be reinterpreted by changing live inputs.
 
 The core routes this channel into WB. A successful response can retire while
 MEM issues the next request. An error or unresolved older WB response blocks
-younger effects. The LSU retains an unconsumed response until the parent accepts
-it, preserving data/error/valid under WB backpressure. A ready WB consumes the
-live response directly, without an extra buffer cycle. See the
+younger effects. Default `MUA_LSU_RESPONSE_BUFFER=0` omits fallback response
+storage and requires the parent to reserve WB capacity and accept or cancel each
+response on arrival. The integrated core satisfies this contract. A standalone
+parent that can withhold `lsu_res_ready_i` after request acceptance must explicitly
+select `MUA_LSU_RESPONSE_BUFFER=1`, retaining data/error/valid until consumption.
+The buffer does not insert a mandatory response cycle when WB is ready. See the
 [LSU response contract](../lsu/README.md#wb-response-endpoint).
 
 `result_o` is the unmasked pass-through value or effective-address metadata,
@@ -56,6 +59,7 @@ Reset clears control only and requires coordinated bus reset.
 
 ```sh
 make test COMPONENT=mem CONFIG=rv32i
+make test COMPONENT=mem CONFIG=rv32i_lsu_response_buffer
 make test COMPONENT=mem_pipeline CONFIG=rv32i_pmp
 make lint COMPONENT=mem CONFIG=rv32i
 ```

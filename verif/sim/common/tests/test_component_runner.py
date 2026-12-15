@@ -207,13 +207,14 @@ class ComponentRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing=.*MUA_DE_OPERAND_RETENTION"):
             load_configuration(path, catalog)
 
-    def test_wb_routes_are_explicit_independent_booleans(self):
+    def test_wb_routes_and_response_storage_are_explicit_independent_booleans(self):
         catalog = json.loads((ROOT / "config/selectors.json").read_text())
         config = load_configuration(ROOT / "config/rv32i.yml", catalog)
-        names = ("MUA_FORWARD_WB_TO_DE", "MUA_FORWARD_WB_TO_EX")
+        names = ("MUA_FORWARD_WB_TO_DE", "MUA_FORWARD_WB_TO_EX",
+                 "MUA_LSU_RESPONSE_BUFFER")
         path = self.directory / "load_bypass.yml"
         for name in names:
-            self.assertEqual(config[name], 1)
+            self.assertEqual(config[name], 0 if name == "MUA_LSU_RESPONSE_BUFFER" else 1)
             for setting in (0, 1):
                 path.write_text(yaml.safe_dump(dict(config, **{name: setting})))
                 self.assertEqual(load_configuration(path, catalog)[name], setting)
@@ -233,6 +234,8 @@ class ComponentRunnerTests(unittest.TestCase):
         self.assertEqual(load_configuration(path, catalog), selected)
         for component in ("core", "core_elf"):
             self.assertTrue(set(names) <= set(load_component(component)["parameters"]))
+        self.assertIn(names[2], load_component("lsu")["parameters"])
+        self.assertIn(names[2], load_component("mem")["parameters"])
 
     def test_compressed_decode_selectors_are_explicit_and_encoded(self):
         from hw_config import write_header

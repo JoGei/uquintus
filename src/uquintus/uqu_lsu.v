@@ -1,8 +1,11 @@
 `default_nettype none
 
 // MEM owns request presentation; WB consumes the independent response channel.
-// A stalled OBI request and an unconsumed response each retain their payload.
-module uqu_lsu (
+// A stalled OBI request retains its payload. The optional response buffer permits
+// backpressure; without it the parent must consume or discard every live response.
+module uqu_lsu #(
+    parameter MUA_LSU_RESPONSE_BUFFER = 0
+) (
     input  wire        clk_i,
     input  wire        rst_ni,
     input  wire        flush_i,
@@ -55,9 +58,9 @@ module uqu_lsu (
     reg we_q;
     reg [2:0] op_q;
     reg [31:0] addr_q;
-    reg response_buffer_valid_q;
-    reg [31:0] result_q;
-    reg error_q;
+    wire response_buffer_valid;
+    wire [31:0] response_buffer_data;
+    wire response_buffer_error;
 
     // Operation bits are the instruction's funct3, qualified by load/store.
     wire op_valid = (req_op_i == 3'b000) || (req_op_i == 3'b001) ||
@@ -79,8 +82,8 @@ module uqu_lsu (
     reg [31:0] load_result;
 
     wire response_present = pending_q &&
-                            (response_buffer_valid_q || dmem_rvalid_i);
-    wire response_error = response_buffer_valid_q ? error_q : dmem_err_i;
+                            (response_buffer_valid || dmem_rvalid_i);
+    wire response_error = response_buffer_valid ? response_buffer_error : dmem_err_i;
     wire res_fire = res_valid_o && res_ready_i;
     wire pending_done = response_present &&
                         (killed_q || res_flush_i || res_fire);
@@ -99,15 +102,15 @@ module uqu_lsu (
     assign req_ready_o = grant_fire && !request_killed;
     assign busy_o = rst_ni && (held_q || pending_q);
     assign res_valid_o = rst_ni && !res_flush_i && !killed_q && response_present;
-    assign res_registered_o = res_valid_o && response_buffer_valid_q;
+    assign res_registered_o = res_valid_o && response_buffer_valid;
     assign res_data_o = !res_valid_o || response_error || we_q ? 32'd0 :
                         res_load_data_o;
     // Extended candidate only: the WB owner separately qualifies success,
     // destination and commitment before forwarding it to a younger operand.
-    assign res_load_data_o = response_buffer_valid_q ? result_q : load_result;
+    assign res_load_data_o = response_buffer_valid ? response_buffer_data : load_result;
     // Unqualified registered candidate for forwarding. Never expose the live
     // response on this path; res_registered_o and fault control permit its use.
-    assign res_forward_data_o = result_q;
+    assign res_forward_data_o = response_buffer_data;
     assign res_exception_valid_o = res_valid_o && response_error;
     assign res_exception_cause_o = !res_exception_valid_o ? 5'd0 :
                                   we_q ? CAUSE_STORE_ACCESS : CAUSE_LOAD_ACCESS;
@@ -135,13 +138,47 @@ module uqu_lsu (
         endcase
     end
 
+    generate
+        if (MUA_LSU_RESPONSE_BUFFER == 1) begin : gen_response_buffer
+            reg response_buffer_valid_q;
+            reg [31:0] result_q;
+            reg error_q;
+            assign response_buffer_valid = response_buffer_valid_q;
+            assign response_buffer_data = result_q;
+            assign response_buffer_error = error_q;
+            always @(posedge clk_i) begin
+                if (!rst_ni) begin
+                    response_buffer_valid_q <= 1'b0;
+                end else begin
+                    if (pending_q && !response_buffer_valid_q && dmem_rvalid_i &&
+                        !pending_done) begin
+                        response_buffer_valid_q <= 1'b1;
+                        result_q <= load_result;
+                        error_q <= dmem_err_i;
+                    end
+                    if (pending_done || grant_fire) response_buffer_valid_q <= 1'b0;
+                end
+            end
+        end else begin : gen_no_response_buffer
+            // No fallback data, error or valid storage is elaborated. Accepted
+            // responses are unbackpressurable: the parent must accept or kill
+            // the owning response on its arrival edge, including bus faults.
+            assign response_buffer_valid = 1'b0;
+            assign response_buffer_data = 32'd0;
+            assign response_buffer_error = 1'b0;
+        end
+        if ((MUA_LSU_RESPONSE_BUFFER != 0) &&
+            (MUA_LSU_RESPONSE_BUFFER != 1)) begin : gen_unsupported
+            uqu_lsu_unsupported_configuration invalid_configuration ();
+        end
+    endgenerate
+
     always @(posedge clk_i) begin
         if (!rst_ni) begin
             held_q <= 1'b0;
             held_killed_q <= 1'b0;
             pending_q <= 1'b0;
             killed_q <= 1'b0;
-            response_buffer_valid_q <= 1'b0;
         end else begin
             if (dmem_req_o && !dmem_gnt_i && !held_q) begin
                 held_q <= 1'b1;
@@ -154,15 +191,8 @@ module uqu_lsu (
             end
             if (held_q && flush_i) held_killed_q <= 1'b1;
             if (pending_q && res_flush_i) killed_q <= 1'b1;
-            if (pending_q && !response_buffer_valid_q && dmem_rvalid_i &&
-                !pending_done) begin
-                response_buffer_valid_q <= 1'b1;
-                result_q <= load_result;
-                error_q <= dmem_err_i;
-            end
             if (pending_done) begin
                 pending_q <= 1'b0;
-                response_buffer_valid_q <= 1'b0;
                 killed_q <= 1'b0;
             end
             if (grant_fire) begin
@@ -170,7 +200,6 @@ module uqu_lsu (
                 held_killed_q <= 1'b0;
                 pending_q <= 1'b1;
                 killed_q <= request_killed;
-                response_buffer_valid_q <= 1'b0;
                 we_q <= held_q ? held_we_q : req_we_i;
                 op_q <= held_q ? held_op_q : req_op_i;
                 addr_q <= held_q ? held_addr_q : req_addr_i;

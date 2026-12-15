@@ -3,8 +3,9 @@
 > Current configuration limit: generic WB forwarding now includes live loads.
 > The abstract models reject enabled `MUA_FORWARD_WB_TO_DE` or
 > `MUA_FORWARD_WB_TO_EX` under the forwarding master, including the current
-> `rv32i` default. Use `rv32i_wb_none` with `map_dse`, or disable forwarding
-> globally for legacy `queue`.
+> `rv32i` default. Use `rv32i_wb_none_buffered` with `map_dse`, or disable forwarding
+> globally and set `MUA_LSU_RESPONSE_BUFFER=1` for legacy `queue`.
+> The default buffer-free setting (`MUA_LSU_RESPONSE_BUFFER=0`) is also rejected.
 > Use native RTL benchmarks for enabled WB routes. Historical examples and
 > accuracy matrices below require requalification before reuse with new defaults.
 

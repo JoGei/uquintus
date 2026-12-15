@@ -151,7 +151,8 @@ module uqu_pipeline_ctrl_tb #(
         .redirect_valid_o(redirect_valid_o), .redirect_addr_o(redirect_addr_o),
         .fence_req_o(fence_req_o), .fencei_req_o(fencei_req_o)
     );
-    uqu_stage_mem u_mem (
+    // This parent can deassert commit_enable_i after launching a request.
+    uqu_stage_mem #(.MUA_LSU_RESPONSE_BUFFER(1)) u_mem (
         .mul_row_b_i(64'd0), .mul_phase2_i(1'b0), .mul_high_i(1'b0), .mul_accumulate_i(1'b0), .mul_addend_i(32'd0), .mul_addend_ready_i(1'b1),
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush[2]),
         .valid_i(valid_q[2]), .ready_o(), .valid_o(mem_complete), .ready_i(mem_ready),

@@ -22,6 +22,7 @@ module uqu_core #(
     parameter MUA_FORWARD_MEM_TO_EX = 1,
     parameter MUA_FORWARD_WB_TO_DE = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
+    parameter MUA_LSU_RESPONSE_BUFFER = 0,
     parameter MUA_DE_OPERAND_RETENTION = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
     parameter MUA_C_DECOMPRESS_STAGE = `UQU_C_DECOMPRESS_IF,
@@ -420,7 +421,7 @@ module uqu_core #(
     wire [31:0] lsu_res_data, lsu_res_forward_data, lsu_res_load_data, lsu_res_tval;
     wire [4:0] lsu_res_cause;
     reg wb_lsu_q;
-    uqu_stage_mem #(.ISA_M(ISA_M), .MUA_MUL(MUA_MUL)) u_mem (
+    uqu_stage_mem #(.ISA_M(ISA_M), .MUA_MUL(MUA_MUL), .MUA_LSU_RESPONSE_BUFFER(MUA_LSU_RESPONSE_BUFFER)) u_mem (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(mem_flush), .valid_i(mem_valid_q), .ready_o(), .valid_o(mem_complete), .ready_i(mem_ready),
         .lsu_i(mem_lsu_q), .we_i(mem_we_q), .op_i(mem_op_q), .result_i(mem_data_q), .store_data_i(mem_store_data_q),
         .mul_row_b_i(mem_mul_row_b), .mul_phase2_i(mem_mul_phase2), .mul_high_i(mem_mul_high),
