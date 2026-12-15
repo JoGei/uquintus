@@ -218,6 +218,11 @@ coprocessor sees `xif_result_ready_o=0` and retains its result. A future design
 that arbitrates the GPR write port or delays LSU retirement after an accepted
 request must preserve response capacity, for example with the buffer enabled.
 
+The [load-bypass experiment guide](docs/uqu_guide.load_bypasses.md) records the
+acceptance invariant, configuration semantics, and historical measured
+cycle/area/timing comparisons. Those measurements predate generic WB routing
+and are not a benchmark of the current default.
+
 Use `rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and `rv32i_wb_both`
 to compare WB route selection with the buffer absent. `rv32i` enables both routes;
 `rv32i_lsu_response_buffer` adds fallback buffering to that default, while
