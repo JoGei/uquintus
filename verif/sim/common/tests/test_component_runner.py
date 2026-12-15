@@ -17,6 +17,31 @@ from hw_config import load_configuration, parameters_for_component
 
 
 class ComponentRunnerTests(unittest.TestCase):
+    def test_zicond_is_explicit_boolean_and_reaches_consuming_components(self):
+        catalog = json.loads((ROOT/'config/selectors.json').read_text())
+        config = load_configuration(ROOT/'config/rv32i.yml', catalog)
+        path = self.directory/'zicond.yml'
+        for value in (0, 1):
+            path.write_text(yaml.safe_dump(dict(config, ISA_ZICOND=value)))
+            self.assertEqual(load_configuration(path, catalog)['ISA_ZICOND'], value)
+        for value in (-1, 2, True, False, 1.0, '1', None):
+            path.write_text(yaml.safe_dump(dict(config, ISA_ZICOND=value)))
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'ISA_ZICOND'):
+                load_configuration(path, catalog)
+        path.write_text(yaml.safe_dump({k:v for k,v in config.items() if k != 'ISA_ZICOND'}))
+        with self.assertRaisesRegex(ValueError, 'missing=.*ISA_ZICOND'):
+            load_configuration(path, catalog)
+        enabled = dict(config, ISA_ZICOND=1)
+        for name in ('alu', 'decode', 'exec_arith', 'ex', 'ex_pipeline', 'de',
+                     'de_pipeline', 'core', 'core_elf', 'decompressor', 'if_pipeline',
+                     'branch', 'mac_pipeline'):
+            with self.subTest(component=name):
+                parameters = parameters_for_component(enabled, load_component(name)['parameters'], catalog)
+                self.assertEqual(parameters['ISA_ZICOND'], 1)
+        synthesis = yaml.safe_load((ROOT/'impl/asic/targets.yml').read_text())['core']
+        self.assertEqual(synthesis['parameters'], 'all')
+        self.assertEqual(parameters_for_component(enabled, enabled.keys(), catalog)['ISA_ZICOND'], 1)
+
     def test_hart_id_is_explicit_and_supports_the_full_unsigned_word(self):
         catalog=json.loads((ROOT/'config/selectors.json').read_text())
         config=load_configuration(ROOT/'config/rv32i.yml',catalog)

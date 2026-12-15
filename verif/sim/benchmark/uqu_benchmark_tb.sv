@@ -8,6 +8,7 @@ module uqu_benchmark_tb #(
     parameter [31:0] HART_ID = 32'd0,
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_C = 0,
     parameter ISA_ZFINX = 0,
     parameter ISA_F = 0,
@@ -78,7 +79,7 @@ module uqu_benchmark_tb #(
     uqu_core #(
         .HART_ID(HART_ID),
         .ISA_E(ISA_E),
-        .ISA_M(ISA_M),
+        .ISA_M(ISA_M), .ISA_ZICOND(ISA_ZICOND),
         .ISA_C(ISA_C),
         .ISA_ZFINX(ISA_ZFINX),
         .ISA_F(ISA_F),

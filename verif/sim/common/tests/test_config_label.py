@@ -61,15 +61,28 @@ class ConfigurationLabelTests(unittest.TestCase):
         self.assertEqual(configuration_label(dict(reversed(list(self.base.items())))), BASE_LABEL)
 
     def test_isa_and_optional_features_have_fixed_order(self):
-        config = dict(self.base, ISA_E=1, ISA_M=1, ISA_C=1, ISA_ZIFENCEI=1,
+        config = dict(self.base, ISA_E=1, ISA_M=1, ISA_C=1, ISA_ZICOND=1, ISA_ZIFENCEI=1,
                       ISA_ZFINX=1, XIF=1, XIF_NUM_RS=3, XIF_DUALWRITE=1,
                       ISA_PMP=1, DEBUG=1, MUA_DE_OPERAND_RETENTION=1)
         label = configuration_label(config)
         self.assertTrue(label.startswith(
-            "uqu_rv32emc_zicsr_zifencei_zfinx_xif-3rs-dw_umode_pmp_dbg_mua-gpr:ff_"))
+            "uqu_rv32emc_zicsr_zicond_zifencei_zfinx_xif-3rs-dw_umode_pmp_dbg_mua-gpr:ff_"))
         self.assertIn("_mua-opret_mua-c:decompr-if_mua-bp:none_", label)
         self.assertIn("_mua-mul:dadda-mac_mua-div:iter_mua-mdu:unroll8_mua-fpu:", label)
         self.assertNotIn("_umode", configuration_label(dict(config, ISA_UMODE=0)))
+
+    def test_zicond_presets_enable_only_the_extension(self):
+        for name in ('rv32i', 'rv32e', 'rv32im'):
+            with self.subTest(preset=name):
+                base = load_configuration(ROOT/'config'/(name+'.yml'), self.catalog)
+                enabled = load_configuration(ROOT/'config'/(name+'_zicond.yml'), self.catalog)
+                self.assertEqual(enabled, dict(base, ISA_ZICOND=1))
+                self.assertEqual(configuration_label(enabled), configuration_label(base).replace(
+                    '_zicsr', '_zicsr_zicond', 1))
+        for path in (ROOT/'config').glob('*.yml'):
+            if not path.stem.endswith('_zicond'):
+                with self.subTest(preset=path.stem):
+                    self.assertEqual(load_configuration(path, self.catalog)['ISA_ZICOND'], 0)
 
     def test_xif_source_count_and_dual_write(self):
         for count, dual in itertools.product((2, 3), (0, 1)):

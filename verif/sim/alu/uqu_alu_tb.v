@@ -1,7 +1,9 @@
 `default_nettype none
 
 // Standalone fixture: the parent, rather than the ALU, owns arithmetic.
-module uqu_alu_tb (
+module uqu_alu_tb #(
+    parameter ISA_ZICOND = 0
+) (
     input  wire        clk_i,
     input  wire        rst_ni,
     input  wire        flush_i,
@@ -22,7 +24,7 @@ module uqu_alu_tb (
     wire [32:0] arith_result;
     wire arith_carry_out;
 
-    uqu_alu u_alu (
+    uqu_alu #(.ISA_ZICOND(ISA_ZICOND)) u_alu (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .req_valid_i(req_valid_i), .req_ready_o(req_ready_o),
         .req_op_i(req_op_i), .req_a_i(req_a_i), .req_b_i(req_b_i),

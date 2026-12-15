@@ -8,6 +8,7 @@
 // a flush into that same DE transaction.
 module uqu_if_pipeline_tb #(
     parameter ISA_C = 0,
+    parameter ISA_ZICOND = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
     parameter MUA_C_DECOMPRESS_STAGE = `UQU_C_DECOMPRESS_IF,
     parameter MUA_BRANCH_PREDICTOR = `UQU_BP_NONE,
@@ -115,7 +116,7 @@ module uqu_if_pipeline_tb #(
         .imem_rvalid_i(imem_rvalid_i), .imem_rdata_i(imem_rdata_i), .imem_err_i(imem_err_i)
     );
     uqu_stage_de #(
-        .ISA_C(ISA_C), .MUA_C_IMPL(MUA_C_IMPL), .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE)
+        .ISA_ZICOND(ISA_ZICOND), .ISA_C(ISA_C), .MUA_C_IMPL(MUA_C_IMPL), .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE)
     ) u_de (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(external_flush),
         .valid_i(slot_valid_q), .ready_o(if_ready), .valid_o(valid_o),

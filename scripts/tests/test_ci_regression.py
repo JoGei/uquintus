@@ -67,6 +67,9 @@ class RegressionPlanTests(unittest.TestCase):
 
     def test_feature_suites_use_presets_that_enable_the_feature(self):
         required = {
+            'rv32i_zicond': ('alu', 'de', 'core'),
+            'rv32e_zicond': ('decode', 'core'),
+            'rv32im_zicond': ('ex', 'ex_pipeline', 'core'),
             'rv32i_zfinx': ('fpu', 'ex', 'ex_pipeline', 'core'),
             'rv32i_pmp': ('pmp', 'ifetch_pmp', 'mem_pipeline', 'core'),
             'rv32im_dadda_mac': ('mac_pipeline', 'ex', 'ex_pipeline', 'core'),

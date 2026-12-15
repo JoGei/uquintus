@@ -1,5 +1,6 @@
 """Check one-cycle ALU execution and retained results with real shared arithmetic."""
 
+import json
 import os
 from pathlib import Path
 import random
@@ -10,12 +11,13 @@ from cocotb.triggers import Timer
 from pyuvm import uvm_root, uvm_test
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
-from rv32_arithmetic import ALU_OPS, MASK, alu_result
+from rv32_arithmetic import ALU_OPS, ZICOND_OPS, MASK, alu_result
 
 
 class AluTest(uvm_test):
     def build_phase(self):
         self.dut = cocotb.top
+        self.zicond = json.loads(os.environ['UQU_COMPONENT_PARAMS']).get('ISA_ZICOND', 0)
         self.rng = random.Random(int(os.environ['RANDOM_SEED']))
         self.checks = 0
 
@@ -55,7 +57,7 @@ class AluTest(uvm_test):
         assert self.outputs() == (1, 0, 0)
 
     async def operation(self, op, a, b, hold=0):
-        expected = alu_result(op, a, b)
+        expected = alu_result(op, a, b, self.zicond)
         self.request(op, a, b)
         self.dut.res_ready_i.value = int(not hold)
         await self.settle()
@@ -153,7 +155,7 @@ class ControlTest(AluTest):
             self.request(op, 0x80000000, 3)
             self.dut.res_ready_i.value = 0
             await self.settle()
-            expected = alu_result(op, 0x80000000, 3)
+            expected = alu_result(op, 0x80000000, 3, self.zicond)
             await self.edge()
             self.request(0, 5, 7)
             for _ in range(4):
@@ -175,6 +177,52 @@ class ControlTest(AluTest):
         assert self.outputs() == (1, 0, 0)
         self.logger.info('ALU recovery/results: %d', self.checks)
         self.drop_objection()
+
+
+class ZicondTest(AluTest):
+    async def run_phase(self):
+        self.raise_objection()
+        await self.initialize()
+        values = [0, 1, MASK, 0x80000000, 0x12345678, 0xA5C37E91]
+        values += [self.rng.getrandbits(32) for _ in range(8)]
+        for op in ZICOND_OPS:
+            # All 32 bits must participate in the zero test, including bit 31;
+            # the copied value is the whole rs1 word, not a boolean or mask.
+            for b in [0] + [1 << bit for bit in range(32)]:
+                for a in values:
+                    expected = a if (b != 0 if op == 9 else b == 0) else 0
+                    assert alu_result(op, a, b, True) == expected
+                    await self.operation(op, a, b, hold=3 if b in (0, 1 << 31) else 0)
+            for _ in range(32):
+                await self.operation(op, self.rng.getrandbits(32),
+                                     self.rng.getrandbits(32), hold=self.rng.randrange(4))
+            # Cancellation before acceptance and while the result is retained
+            # suppresses the response; a following conditional zero still works.
+            for held in (False, True):
+                self.request(op, 0x95A63F81, 0)
+                self.dut.res_ready_i.value = 0
+                await self.settle()
+                if held:
+                    await self.edge()
+                    self.request(op ^ 3, 0xDEADBEEF, MASK)
+                self.dut.flush_i.value = 1
+                self.dut.res_ready_i.value = 1
+                await self.settle()
+                assert self.outputs() == (0, 0, 0)
+                await self.edge()
+                self.dut.req_valid_i.value = 0
+                self.dut.flush_i.value = 0
+                await self.settle()
+                assert self.outputs() == (1, 0, 0)
+                await self.operation(op, 0xF1234567, 0, hold=2)
+                await self.operation(op, 0xF1234567, 0x80000000)
+        self.logger.info('Zicond enabled=%d: %d results checked', self.zicond, self.checks)
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=2, timeout_unit='ms')
+async def zicond(_dut):
+    await uvm_root().run_test(ZicondTest)
 
 
 @cocotb.test(timeout_time=2, timeout_unit='ms')

@@ -42,7 +42,7 @@
 `define UQU_SYS_FENCE  3'd6
 `define UQU_SYS_FENCEI 3'd7
 
-// ALU's low three operation bits match integer funct3.
+// Base integer ALU operations preserve funct3 in their low three bits.
 `define UQU_ALU_ADD  {1'b0, `UQU_FUNCT3_ADD_SUB}
 `define UQU_ALU_SLL  {1'b0, `UQU_FUNCT3_SLL}
 `define UQU_ALU_SLT  {1'b0, `UQU_FUNCT3_SLT}
@@ -53,6 +53,8 @@
 `define UQU_ALU_AND  {1'b0, `UQU_FUNCT3_AND}
 `define UQU_ALU_SUB  {1'b1, `UQU_FUNCT3_ADD_SUB}
 `define UQU_ALU_SRA  {1'b1, `UQU_FUNCT3_SRL_SRA}
+`define UQU_ALU_CZERO_EQZ 4'd9
+`define UQU_ALU_CZERO_NEZ 4'd10
 
 // Experimental execution control only; no architectural MAC encoding is assigned.
 `define UQU_MDU_MAC 5'd8

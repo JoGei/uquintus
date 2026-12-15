@@ -2,6 +2,7 @@ top_module: uqu_branch_tb
 bender_target: branch_test
 test_module: test_uqu_branch
 parameters:
+  - ISA_ZICOND
   - ISA_C
 tests:
   - directed

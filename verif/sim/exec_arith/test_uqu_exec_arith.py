@@ -66,7 +66,7 @@ class ExecArithTest(uvm_test):
 
     async def operation(self, muldiv, op, a, b, hold=0):
         self.request(muldiv, op, a, b)
-        expected = muldiv_result(op, a, b) if muldiv else alu_result(op, a, b)
+        expected = muldiv_result(op, a, b) if muldiv else alu_result(op, a, b, self.params.get('ISA_ZICOND', 0))
         latency = self.latency(muldiv, op)
         for cycle in range(1, latency + 1):
             self.dut.res_ready_i.value = 0 if hold else int(cycle == latency)

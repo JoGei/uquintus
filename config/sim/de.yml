@@ -8,6 +8,7 @@ parameters:
   - ISA_C
   - MUA_C_IMPL
   - MUA_C_DECOMPRESS_STAGE
+  - ISA_ZICOND
   - ISA_ZFINX
   - ISA_ZIFENCEI
   - ISA_F
@@ -18,6 +19,7 @@ parameters:
   - XIF_DUALWRITE
   - DEBUG
 tests:
+  - zicond
   - candidates
   - native
   - hazards

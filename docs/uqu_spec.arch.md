@@ -57,6 +57,7 @@ at elaboration/synthesis time:
 | `ISA_E` | `0` (disabled) | E base instead of I | Select RV32E with 16 integer registers (`x0`–`x15`) instead of RV32I's 32. |
 | `ISA_M` | `0` (disabled) | M | Hardware integer multiplication and division. |
 | `ISA_C` | `0` (disabled) | C | Compressed instructions. |
+| `ISA_ZICOND` | `0` (disabled) | Zicond 1.0 | Integer conditional zero: `czero.eqz` and `czero.nez`. |
 | `ISA_ZFINX` | `0` (disabled) | Zfinx 1.0 | Single-precision floating-point computation using integer registers; selected floating-point implementation goal. |
 | `ISA_F` | `0` (disabled) | F, deferred | Future floating-point support with a separate register file; enabled setting unsupported until implemented. |
 | `ISA_A` | `0` (disabled) | A, planned | Future configurable atomic instructions and corresponding memory-interface support; implementation and detailed profile deferred. |
@@ -64,7 +65,7 @@ at elaboration/synthesis time:
 | `ISA_PMP` | `0` (disabled) | Privileged PMP feature | Internal physical memory permission checks and PMP configuration CSRs ([architecture, Section 8.1](uqu_spec.arch.md#81-internal-pmp-and-memory-fault-boundary)). |
 
 The default integer base shall therefore be RV32I, with
-`ISA_E = ISA_M = ISA_C = ISA_ZFINX = ISA_F = 0`.
+`ISA_E = ISA_M = ISA_C = ISA_ZICOND = ISA_ZFINX = ISA_F = 0`.
 The separate integration parameter `HART_ID` is an unsigned 32-bit constant,
 default zero, explicitly set in every complete hardware configuration. It does
 not change the ISA. Its `mhartid` and CV-X-IF uses are defined in
@@ -73,6 +74,8 @@ not change the ISA. Its `mhartid` and CV-X-IF uses are defined in
 [architecture, Section 8](uqu_spec.arch.md#8-bare-metal-execution-with-configurable-user-mode). CV-X-IF integration is selected separately through `XIF`
 ([interfaces, Section 5](uqu_spec.interfaces.md#5-cv-x-if-custom-extension-interface)); enabling that interface does not itself define a software ISA
 extension.
+
+`ISA_ZICOND` selects ratified Zicond version 1.0 under the pinned ISA baseline. `czero.eqz rd, rs1, rs2` writes zero when `rs2` is zero and otherwise copies `rs1`; `czero.nez` writes zero when `rs2` is nonzero and otherwise copies `rs1`. Both instructions consume both source registers through the ordinary operand-readiness and forwarding paths. The condition examines all 32 bits in EX. Results use the integer ALU's single-cycle, backpressure and cancellation behavior, without a shared-arithmetic request or an additional register-file port. The operation has no operand-dependent execution latency. RV32E register restrictions and x0 behavior apply normally. No `misa` letter advertises Zicond. At zero, its native decoder recognition and ALU conditional-mask logic are disabled at elaboration; disabled encodings follow the existing unknown-instruction/XIF policy and trap when XIF is disabled. See the [implementation and verification guide](uqu_zicond.md) and [Zicond specification](https://docs.riscv.org/reference/isa/v20260120/unpriv/zicond.html).
 
 `ISA_ZFINX` shall select ratified Zfinx version 1.0 under the pinned ISA
 baseline. It shall provide the floating-point computation instructions using

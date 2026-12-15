@@ -34,7 +34,7 @@ PARALLEL = "rv32imc_bimodal_idata_dadda_mac_divparallel"
 # must receive an explicit selection, so an enabled-only test cannot accidentally
 # be declared covered by the disabled default preset.
 COMPONENT_CONFIGS = {
-    "alu": ("rv32i",),
+    "alu": ("rv32i", "rv32i_zicond"),
     "arith": ("rv32i",),
     "bpu": ("rv32i", "rv32i_bimodal", "rv32i_bimodal_idata", "rv32ic_bimodal_idata"),
     "bpu_monitor": ("rv32i_bimodal",),
@@ -43,13 +43,13 @@ COMPONENT_CONFIGS = {
     "daddamul": ("rv32im_dadda",),
     "daddamul_rows": ("rv32im_dadda_mac",),
     "de": ("rv32im_dadda_mac", "rv32e", "rv32i_xif_debug", "rv32i_zfinx",
-           "rv32i_zifencei", "rv32ic", "rv32ic_decompress_de", "rv32ic_decoder_c"),
+           "rv32i_zifencei", "rv32i_zicond", "rv32ic", "rv32ic_decompress_de", "rv32ic_decoder_c"),
     "de_pipeline": ("rv32i_retained", "rv32ic", "rv32ic_decompress_de", "rv32ic_decoder_c"),
-    "decode": ("rv32im", "rv32e", "rv32i_xif_debug", "rv32i_zfinx", "rv32i_zifencei"),
+    "decode": ("rv32im", "rv32e", "rv32i_xif_debug", "rv32i_zfinx", "rv32i_zifencei", "rv32e_zicond"),
     "decode_c": ("rv32ic_decoder_c", "rv32e"),
     "decompressor": ("rv32i", "rv32ic", "rv32ic_decompress_de", "rv32ic_decoder_c"),
-    "ex": ("rv32im_iterative", "rv32im_dadda", "rv32im_dadda_mac", "rv32i_zfinx"),
-    "ex_pipeline": ("rv32im_iterative", "rv32im_dadda", "rv32im_dadda_mac", "rv32i_zfinx"),
+    "ex": ("rv32im_iterative", "rv32im_dadda", "rv32im_dadda_mac", "rv32i_zfinx", "rv32im_zicond"),
+    "ex_pipeline": ("rv32im_iterative", "rv32im_dadda", "rv32im_dadda_mac", "rv32i_zfinx", "rv32im_zicond"),
     "exec_arith": ("rv32im_iterative", "rv32im_dadda", "rv32im_dadda_mac"),
     "fpu": ("rv32i_zfinx",),
     "gpregfile": ("rv32e", "rv32im_dadda_mac", "rv32i_xif_debug"),

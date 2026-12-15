@@ -19,7 +19,7 @@ def describe(config, imem_latency=1, dmem_latency=1, catalog=None, contract="que
     if contract not in ("queue", "map_dse"):
         raise ValueError("unknown timing-model contract")
     """Fail closed outside the first, deliberately limited model profile."""
-    for name in ('ISA_ZFINX', 'ISA_F', 'ISA_A',
+    for name in ('ISA_ZICOND', 'ISA_ZFINX', 'ISA_F', 'ISA_A',
                  'ISA_ZIFENCEI', 'XIF', 'DEBUG', 'MUA_HARDENED'):
         if config[name]:
             raise ValueError(f'{name}=1 is outside the initial integer perfsim profile')

@@ -4,12 +4,14 @@ test_module: test_uqu_decoder
 parameters:
   - ISA_E
   - ISA_M
+  - ISA_ZICOND
   - ISA_ZFINX
   - ISA_ZIFENCEI
   - ISA_F
   - ISA_A
   - DEBUG
 tests:
+  - zicond
   - directed
   - encodings
   - randomized

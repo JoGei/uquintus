@@ -8,7 +8,7 @@ import yaml
 
 
 BOOLEAN_PARAMS = {
-    "ISA_E", "ISA_M", "ISA_C", "ISA_ZFINX", "ISA_F", "ISA_A", "ISA_UMODE",
+    "ISA_E", "ISA_M", "ISA_C", "ISA_ZICOND", "ISA_ZFINX", "ISA_F", "ISA_A", "ISA_UMODE",
     "ISA_ZIFENCEI", "ISA_PMP", "MUA_FORWARDING", "MUA_FORWARD_EX_TO_DE",
     "MUA_FORWARD_MEM_TO_DE", "MUA_FORWARD_MEM_TO_EX", "MUA_FORWARD_WB_TO_EX",
     "MUA_DE_OPERAND_RETENTION", "MUA_HARDENED", "XIF", "XIF_DUALWRITE", "DEBUG",
@@ -92,7 +92,8 @@ def configuration_label(config):
     isa += "m" if config["ISA_M"] else ""
     isa += "c" if config["ISA_C"] else ""
     fields = ["uqu", isa, "zicsr"]
-    for parameter, token in (("ISA_ZIFENCEI", "zifencei"), ("ISA_ZFINX", "zfinx")):
+    for parameter, token in (("ISA_ZICOND", "zicond"), ("ISA_ZIFENCEI", "zifencei"),
+                             ("ISA_ZFINX", "zfinx")):
         if config[parameter]:
             fields.append(token)
     if config["XIF"]:

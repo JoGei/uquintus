@@ -6,6 +6,7 @@
 module uqu_decoder_select #(
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_ZFINX = 0,
     parameter ISA_ZIFENCEI = 0,
     parameter ISA_F = 0,
@@ -79,6 +80,7 @@ module uqu_decoder_select #(
     wire [2:0] n_rm;
     uqu_decoder #(
         .ISA_E(ISA_E), .ISA_M(ISA_M), .ISA_ZFINX(ISA_ZFINX),
+        .ISA_ZICOND(ISA_ZICOND),
         .ISA_ZIFENCEI(ISA_ZIFENCEI), .ISA_F(ISA_F), .ISA_A(ISA_A), .DEBUG(DEBUG)
     ) u_decoder (
         .instr_i(native_instr),
@@ -241,6 +243,7 @@ module uqu_decoder_select #(
             end
         end
         if (((ISA_C != 0) && (ISA_C != 1)) ||
+            ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) ||
             ((MUA_C_IMPL != `UQU_C_IMPL_DECOMPRESS) && (MUA_C_IMPL != `UQU_C_IMPL_DECODE_COMPRESSED)) ||
             ((MUA_C_DECOMPRESS_STAGE != `UQU_C_DECOMPRESS_IF) &&
              (MUA_C_DECOMPRESS_STAGE != `UQU_C_DECOMPRESS_DE))) begin : gen_invalid

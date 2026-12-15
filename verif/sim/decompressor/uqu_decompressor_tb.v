@@ -7,6 +7,7 @@ module uqu_decompressor_tb #(
     parameter MUA_C_DECOMPRESS_STAGE = `UQU_C_DECOMPRESS_IF,
     parameter ISA_E = 0,
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_ZFINX = 0
 ) (
     input wire [31:0] instr_i,
@@ -63,7 +64,7 @@ module uqu_decompressor_tb #(
         .compressed_o(compressed_o), .illegal_o(illegal_o), .hint_o(hint_o)
     );
     uqu_decoder_select #(
-        .ISA_C(ISA_C), .ISA_E(ISA_E), .ISA_M(ISA_M), .ISA_ZFINX(ISA_ZFINX),
+        .ISA_C(ISA_C), .ISA_E(ISA_E), .ISA_M(ISA_M), .ISA_ZICOND(ISA_ZICOND), .ISA_ZFINX(ISA_ZFINX),
         .MUA_C_IMPL(MUA_C_IMPL), .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE)
     ) u_decoder_select (
         .instr_i(EXPAND_IF ? instr_o : instr_i),
@@ -102,7 +103,7 @@ module uqu_decompressor_tb #(
         .MUA_C_IMPL(MUA_C_IMPL),
         .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE),
         .ISA_E(ISA_E),
-        .ISA_M(ISA_M),
+        .ISA_M(ISA_M), .ISA_ZICOND(ISA_ZICOND),
         .ISA_ZFINX(ISA_ZFINX)
     ) u_de (
         .clk_i(1'b0),

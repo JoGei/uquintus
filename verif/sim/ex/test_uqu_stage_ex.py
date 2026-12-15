@@ -12,7 +12,7 @@ from pyuvm import uvm_root, uvm_test
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'common'))
 from ex_model import FU_ALU, FU_MULDIV, FU_FPU, FU_PASS, assert_outcome, cycles, outcome, random_token, token, split_multiply, MAC
-from rv32_arithmetic import ALU_OPS, MASK
+from rv32_arithmetic import ALU_OPS, ZICOND_OPS, MASK
 
 FIELDS = ('fu', 'op', 'a', 'b', 'c', 'muldiv_a', 'muldiv_b', 'rm', 'pass_data', 'store_data', 'instr',
           'exception_valid', 'exception_cause', 'exception_tval')
@@ -262,6 +262,50 @@ class ControlTest(ExTest):
             await self.operation(token(op=0, a=index, b=1))
         self.logger.info('EX control/recovery transfers: %d', self.checks)
         self.drop_objection()
+
+
+class ZicondTest(ExTest):
+    async def run_phase(self):
+        self.raise_objection()
+        await self.initialize()
+        enabled = bool(self.params.get('ISA_ZICOND', 0))
+        for op, funct3 in ((9, 5), (10, 7)):
+            instruction = 0x0E2081B3 | funct3 << 12
+            for b in [0] + [1 << bit for bit in range(32)]:
+                await self.operation(token(op=op, a=self.rng.getrandbits(32), b=b,
+                    store_data=0x5EEDCAFE, instr=instruction), wait=2, hold=3)
+            for cut in (0, 1, 4):
+                payload = token(op=op, a=0x95A63F81, b=0, instr=instruction)
+                self.drive(payload)
+                self.dut.valid_i.value = 1
+                self.dut.operands_ready_i.value = 1
+                self.dut.ready_i.value = 0
+                for _ in range(cut):
+                    await self.settle()
+                    await self.edge()
+                self.dut.flush_i.value = 1
+                self.dut.ready_i.value = 1
+                await self.settle()
+                assert not int(self.dut.valid_o.value) and not int(self.dut.ready_o.value)
+                assert self.requests() == (0, 0, 0)
+                assert self.outputs()[2:] == (0,) * 5
+                await self.edge()
+                self.dut.valid_i.value = 0
+                self.dut.flush_i.value = 0
+                await self.operation(payload, hold=2)
+        # EX uses a five-bit operation field: high-bit aliases must still trap.
+        valid = set(ALU_OPS.values()) - (set() if enabled else set(ZICOND_OPS))
+        for op in set(range(32)) - valid:
+            payload = token(op=op, a=0x12345678, b=0, instr=0xBAD00000 | op)
+            assert outcome(payload, self.params)[4:] == (1, 2, payload['instr'])
+            await self.operation(payload, hold=2)
+        self.logger.info('Zicond enabled=%d: %d EX transfers checked', enabled, self.checks)
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=2, timeout_unit='ms')
+async def zicond(_dut):
+    await uvm_root().run_test(ZicondTest)
 
 
 @cocotb.test(timeout_time=2, timeout_unit='ms')

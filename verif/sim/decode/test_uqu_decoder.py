@@ -129,6 +129,43 @@ class RandomizedTest(DecodeTest):
         self.drop_objection()
 
 
+class ZicondTest(DecodeTest):
+    async def run_phase(self):
+        self.raise_objection()
+        enabled = bool(self.params.get('ISA_ZICOND', 0))
+        for funct3, operation in ((5, 9), (7, 10)):
+            # Independently vary each address, including x0, aliases and the E
+            # boundary: an illegal source must not disappear behind rd=x0.
+            for rd in (0, 1, 15, 16, 31):
+                for rs1 in (0, 1, 15, 16, 31):
+                    for rs2 in (0, 1, 15, 16, 31):
+                        word = 0x0E000033 | funct3 << 12 | rd << 7 | rs1 << 15 | rs2 << 20
+                        result = await self.check(word)
+                        bad_reg = bool(self.params['ISA_E'] and max(rd, rs1, rs2) >= 16)
+                        assert result['native'] == enabled
+                        assert result['illegal'] == (not enabled or bad_reg)
+                        assert result['illegal_reg'] == (enabled and bad_reg)
+                        if enabled and not bad_reg:
+                            assert (result['fu'], result['op'], result['rs_used'], result['rd_we']) == (0, operation, 3, 1)
+                            assert (result['rs1'], result['rs2'], result['rd']) == (rs1, rs2, rd)
+                            assert not any(result[k] for k in ('a_sel', 'b_sel', 'branch', 'lsu', 'serialize'))
+            # Every one-bit funct7 neighbor is reserved, even when enabled.
+            for bit in range(7):
+                word = (7 ^ (1 << bit)) << 25 | 2 << 20 | 1 << 15 | funct3 << 12 | 3 << 7 | 0x33
+                result = await self.check(word)
+                assert result['illegal'] and not result['native']
+        for funct3 in set(range(8)) - {5, 7}:
+            result = await self.check(0x0E2081B3 | funct3 << 12)
+            assert result['illegal'] and not result['native']
+        self.report()
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=1000, timeout_unit='us')
+async def zicond(_dut):
+    await uvm_root().run_test(ZicondTest)
+
+
 @cocotb.test(timeout_time=1000, timeout_unit='us')
 async def directed(_dut):
     await uvm_root().run_test(DirectedTest)

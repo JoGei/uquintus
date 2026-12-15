@@ -6,6 +6,7 @@
 // including instruction validity, payload, identity, and downstream capacity.
 module uqu_stage_ex #(
     parameter ISA_M = 0,
+    parameter ISA_ZICOND = 0,
     parameter ISA_ZFINX = 0,
     parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
     parameter MUA_DIV = `UQU_DIV_ITERATIVE,
@@ -73,7 +74,9 @@ module uqu_stage_ex #(
     wire fpu_selected = (fu_i == FU_FPU);
     wire pass_selected = (fu_i == FU_PASS);
     wire alu_op_valid = !op_i[4] && ((!op_i[3]) ||
-                        (op_i[3:0] == `UQU_ALU_SUB) || (op_i[3:0] == `UQU_ALU_SRA));
+        (op_i[3:0] == `UQU_ALU_SUB) || (op_i[3:0] == `UQU_ALU_SRA) ||
+        ((ISA_ZICOND == 1) && ((op_i[3:0] == `UQU_ALU_CZERO_EQZ) ||
+                              (op_i[3:0] == `UQU_ALU_CZERO_NEZ))));
     wire illegal_control = (alu_selected && !alu_op_valid) ||
         (muldiv_selected && ((ISA_M == 0) || ((op_i[4:3] != 2'b00) && !mac_selected))) ||
         (fpu_selected && ((ISA_ZFINX == 0) || ((op_i > `UQU_FPU_FCVT_S_WU) ||
@@ -157,7 +160,7 @@ module uqu_stage_ex #(
         end
     end
 
-    uqu_alu u_alu (
+    uqu_alu #(.ISA_ZICOND(ISA_ZICOND)) u_alu (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .req_valid_i(request_valid && alu_selected), .req_ready_o(alu_req_ready),
         .req_op_i(op_i[3:0]), .req_a_i(a_i), .req_b_i(b_i),
@@ -207,6 +210,11 @@ module uqu_stage_ex #(
         .carry_i(muldiv_selected ? muldiv_arith_carry_in : alu_arith_carry_in),
         .result_o(arith_result), .carry_o(arith_carry_out), .borrow_o()
     );
+    generate
+        if ((ISA_ZICOND != 0) && (ISA_ZICOND != 1)) begin : gen_invalid
+            uqu_stage_ex_invalid_configuration invalid_configuration ();
+        end
+    endgenerate
 endmodule
 
 `default_nettype wire

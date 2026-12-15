@@ -189,6 +189,9 @@ class CoreTest(uvm_test):
             b = (imm & MASK) if opcode == 0x13 else self.value(rs2)
             if opcode == 0x33 and upper == 1:
                 result = muldiv_result(f, a, b)
+            elif opcode == 0x33 and upper == 7 and f in (5, 7):
+                assert self.params.get('ISA_ZICOND', 0), 'disabled Zicond retired'
+                result = a if ((b != 0) if f == 5 else (b == 0)) else 0
             else:
                 op = f | (8 if (f == 5 or (opcode == 0x33 and f == 0)) and upper == 32 else 0)
                 result = alu_result(op, a, b)
@@ -325,7 +328,9 @@ class CoreTest(uvm_test):
                 assert desc is not None
                 uses_a,uses_b=bool(desc['used'] & 1),bool(desc['used'] & 2)
             illegal_e = self.params['ISA_E'] and ((uses_a and a>=16) or (uses_b and b>=16) or (opcode in (0x13,0x33,3,0x67) and rd>=16))
-            unknown = fetch_fault or illegal_e or (opcode==0x33 and instr >> 25==1 and not self.params['ISA_M'])
+            unknown = (fetch_fault or illegal_e or
+                opcode==0x33 and instr >> 25==1 and not self.params['ISA_M'] or
+                opcode==0x33 and instr >> 25==7 and f in (5,7) and not self.params.get('ISA_ZICOND', 0))
             for n,addr,used in ((1,a,uses_a),(2,b,uses_b)):
                 expected = addr if used and not unknown else 0
                 assert r[f'rs{n}_addr']==expected, ('source address',r,hex(instr),expected)

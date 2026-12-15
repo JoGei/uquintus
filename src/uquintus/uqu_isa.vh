@@ -34,6 +34,11 @@
 `define UQU_FUNCT7_M       7'h01
 `define UQU_FUNCT3_JALR    3'b000
 
+// Zicond register-register conditional-zero operations.
+`define UQU_FUNCT7_ZICOND    7'h07
+`define UQU_FUNCT3_CZERO_EQZ 3'b101
+`define UQU_FUNCT3_CZERO_NEZ 3'b111
+
 `define UQU_FUNCT3_BEQ  3'b000
 `define UQU_FUNCT3_BNE  3'b001
 `define UQU_FUNCT3_BLT  3'b100

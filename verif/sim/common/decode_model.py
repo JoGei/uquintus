@@ -1,7 +1,7 @@
 """Shared decoder/DE mask-match ISA oracle and operand descriptions.
 
 Encoding masks follow riscv/riscv-opcodes rv_i, rv32_i, rv_m, rv_f,
-rv_zicsr, rv_zifencei and the canonical privileged/debug SYSTEM words.
+rv_zicsr, rv_zicond, rv_zifencei and the canonical privileged/debug SYSTEM words.
 The DUT's nested opcode decoder is deliberately not used as the oracle.
 """
 from dataclasses import dataclass, field
@@ -54,6 +54,9 @@ for name, match, code in [('slli', 0x1013, 1), ('srli', 0x5013, 5), ('srai', 0x4
 for name, code in [('add', 0), ('sll', 1), ('slt', 2), ('sltu', 3), ('xor', 4), ('srl', 5), ('or', 6), ('and', 7), ('sub', 8), ('sra', 13)]:
     rule(name, 0xFE00707F, 0x33 | (code & 7) << 12 | (0x40000000 if code & 8 else 0),
          sources=3, writes=True, fu=0, a_sel=0, b_sel=0, op=code)
+for name, funct3, op in [('czero.eqz', 5, 9), ('czero.nez', 7, 10)]:
+    rule(name, 0xFE00707F, 0x0E000033 | funct3 << 12, sources=3, writes=True,
+         feature='ISA_ZICOND', fu=0, a_sel=0, b_sel=0, op=op)
 for code, name in enumerate(('mul', 'mulh', 'mulhsu', 'mulhu', 'div', 'divu', 'rem', 'remu')):
     rule(name, 0xFE00707F, 0x02000033 | code << 12, sources=3, writes=True,
          feature='ISA_M', fu=1, a_sel=0, b_sel=0, op=code)
@@ -109,7 +112,7 @@ def immediate(word, kind):
 
 def decode(word, params):
     candidates = [r for r in RULES if word & r.mask == r.match and
-                  (not r.feature or params[r.feature]) and
+                  (not r.feature or params.get(r.feature, 0)) and
                   (not r.rounding or (word >> 12) & 7 in (0, 1, 2, 3, 4, 7))]
     assert len(candidates) <= 1, (hex(word), candidates)
     result = dict(SAFE, native=0, illegal=1, illegal_reg=0)
