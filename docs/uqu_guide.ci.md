@@ -10,10 +10,24 @@ artifacts.
 
 | Workflow | Trigger | Scope |
 | --- | --- | --- |
-| `lint.yml` | Push, pull request, manual | Verilator lint across the regression selection; Python runner/report/CI tests in shard 0. |
-| `sim.yml` | Push, pull request, manual | Verilator and cocotb/pyuvm complete suites, including a compiler-built RV32I ELF smoke test. |
-| `syn.yml` | Push, pull request, manual | Selected presets: initially `rv32i`, `TOP=core`, `PLATFORM=ihp-sg13g2`, synthesis and preplacement timing. |
+| `lint.yml` | Pull request into `main`, manual | Verilator lint across the regression selection; Python runner/report/CI tests in shard 0. |
+| `sim.yml` | Pull request into `main`, manual | Verilator and cocotb/pyuvm complete suites, including a compiler-built RV32I ELF smoke test. |
+| `syn.yml` | Pull request into `main`, manual | Selected presets: initially `rv32i`, `TOP=core`, `PLATFORM=ihp-sg13g2`, synthesis and preplacement timing. |
 | `bench.yml` | Manual only | CoreMark or Embench, selected hardware preset/workloads, fast or checked Verilator execution. |
+
+Automatic lint, simulation and synthesis run when a pull request targeting
+`main` is opened, reopened, or updated with new commits (`synchronize`). The
+branch filter refers to the PR's target branch; its source may be any branch.
+Draft PRs follow the same policy. Ordinary branch/tag pushes and direct pushes
+to `main` do not start a run; pushing commits to an open PR into `main` does.
+This avoids duplicate push and PR runs. A newer run cancels an older run of
+the same workflow for the same PR.
+
+All four entry workflows retain `workflow_dispatch` for manual runs. GitHub
+requires the workflow to exist on the default branch before it can be manually
+launched. The automatic PR filter explicitly names `main`; update it if the
+default branch is renamed. See the
+[GitHub event reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request).
 
 The shared `eda-job.yml` executes jobs, records the image identity, and retains
 artifacts even when a check fails. Lint and simulation each have eight shards
