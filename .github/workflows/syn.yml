@@ -1,0 +1,25 @@
+name: Synthesis
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syn:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Deliberately selected synthesis configurations; expand independently of sim.
+        config: [rv32i]
+    uses: ./.github/workflows/eda-job.yml
+    with:
+      task: syn
+      config: ${{ matrix.config }}
