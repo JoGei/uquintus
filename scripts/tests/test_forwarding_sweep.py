@@ -30,8 +30,15 @@ class ForwardingSweepTests(unittest.TestCase):
             self.assertEqual({k: v for k, v in config.items() if k not in sweep.FORWARD_PARAMS},
                              {k: v for k, v in base.items() if k not in sweep.FORWARD_PARAMS})
             self.assertNotIn('wb2mem', case['paths'])
+            effective = [label for label, parameter in sweep.PATHS
+                         if config['MUA_FORWARDING'] and config[parameter]]
+            self.assertEqual(effective, case['paths'])
             if previous is not None:
-                self.assertEqual(sum(config[k] != previous[k] for k in config), 1)
+                expected = {sweep.PATHS[step - 1][1]}
+                if step == 1:
+                    # The first explicit route also needs the global master.
+                    expected.add('MUA_FORWARDING')
+                self.assertEqual({k for k in config if config[k] != previous[k]}, expected)
             previous = config
         self.assertEqual(cases[0]['paths'], [])
         self.assertEqual(cases[1]['paths'], ['wb2de'])
@@ -70,7 +77,8 @@ class ForwardingSweepTests(unittest.TestCase):
             self.assertEqual(rows[0]['execution_time_ms'], .05)
             self.assertFalse(rows[3]['qualified'])
             self.assertNotIn('runtime_speedup', rows[3])
-            self.assertIn('WB→DE is implicit', (directory / 'index.html').read_text())
+            self.assertIn('WB→DE and WB→EX are explicit', (directory / 'index.html').read_text())
+            self.assertNotIn('WB→DE is implicit', (directory / 'index.html').read_text())
             self.assertIn('DIV=parallel', (directory / 'index.html').read_text())
             self.assertNotIn('DIV remains iterative', (directory / 'index.html').read_text())
             self.assertIn('../benchmark0.json', (directory / 'index.html').read_text())

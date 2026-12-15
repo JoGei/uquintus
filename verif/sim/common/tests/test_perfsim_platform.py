@@ -10,7 +10,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[4]
 sys.path[:0]=[str(ROOT/'verif/perfsim'),str(ROOT/'verif/sim/common')]
 from memory import load,validate
-from config_frontend import load_configurations
+from perfsim_fixtures import load_map_configuration
 from csregfile_model import CSRModel,INPUTS
 from pmp_model import permitted
 
@@ -59,7 +59,7 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(self.evaluate(0,rows),expected)
 
     def test_csr_permissions_warl_and_locks_against_existing_scoreboard(self):
-        params=load_configurations(['rv32i_pmp'],contract='map_dse')[0]['config']
+        params=load_map_configuration(self, 'rv32i_pmp')['config']
         oracle=CSRModel(params);rng=random.Random(349);rows=[];expected=[]
         # Initialize all unreset PMP payloads before reading/locking them.
         sequence=[(0x3b0+i,1,0,1,rng.getrandbits(32),3) for i in range(16)]
@@ -89,16 +89,16 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(self.evaluate(2,rows),expected)
 
     def test_profiles_and_identity(self):
-        base=load_configurations(['rv32e'],contract='map_dse')[0]
+        base=load_map_configuration(self, 'rv32e')
         self.assertIn('rv32e',base['resolved']['functional']['isa'])
         self.assertEqual(base['resolved']['functional']['etiss']['misa']&0x110,0x10)
         for name in ('variable','cache-stub'):
             profile=load(ROOT/'config/perfsim/memory'/f'{name}.yml')
-            row=load_configurations(['rv32e'],contract='map_dse',memory=profile)[0]
+            row=load_map_configuration(self, 'rv32e', memory=profile)
             self.assertEqual(row['resolved']['functional_id'],base['resolved']['functional_id'])
             self.assertNotEqual(row['model']['id'],base['model']['id'])
         with self.assertRaisesRegex(ValueError,'PMP fetch-fault'):
-            load_configurations(['rv32i_pmp'],contract='map_dse',memory=load(ROOT/'config/perfsim/memory/variable.yml'))
+            load_map_configuration(self, 'rv32i_pmp', memory=load(ROOT/'config/perfsim/memory/variable.yml'))
         from model import render
         generated=render(base['model'])
         self.assertIn('EventDecode: {uRead2, uPass, uEvent}',generated)
