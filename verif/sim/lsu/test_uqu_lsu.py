@@ -93,6 +93,8 @@ class LsuTest(uvm_test):
         assert int(d.res_valid_o.value) and not int(d.res_registered_o.value)
         expected = self.memory.result(req, error)
         assert self.result() == expected
+        if not req['we']:
+            assert int(d.res_load_data_o.value) == self.memory.result(req, False)[0]
         await self.edge()
         d.dmem_rvalid_i.value = 0
         d.dmem_rdata_i.value = raw ^ 0xFFFFFFFF
@@ -104,6 +106,7 @@ class LsuTest(uvm_test):
                 assert self.result() == expected
                 if not error and not req['we']:
                     assert int(d.res_forward_data_o.value) == expected[0]
+                    assert int(d.res_load_data_o.value) == expected[0]
                 await self.edge()
             d.res_ready_i.value = 1
             await self.edge()

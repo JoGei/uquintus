@@ -105,6 +105,8 @@ class MemTest(uvm_test):
                                for n in ('data', 'exception_valid', 'exception_cause', 'exception_tval'))
         assert int(d.lsu_res_valid_o.value) and result() == expected
         assert not int(d.lsu_res_registered_o.value)
+        if not item['we']:
+            assert int(d.lsu_res_load_data_o.value) == self.memory.result(req, False)[0]
         await self.edge()
         d.dmem_rvalid_i.value = 0
         d.dmem_rdata_i.value = raw ^ 0xFFFFFFFF

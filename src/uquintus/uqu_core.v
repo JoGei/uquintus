@@ -20,6 +20,7 @@ module uqu_core #(
     parameter MUA_FORWARD_EX_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_EX = 1,
+    parameter MUA_FORWARD_WB_TO_DE = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
     parameter MUA_DE_OPERAND_RETENTION = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
@@ -101,13 +102,14 @@ module uqu_core #(
 );
     localparam integer IDATA_HWORDS = ((MUA_BRANCH_PREDICTOR != `UQU_BP_NONE) &&
         (MUA_BTB != `UQU_BTB_NONE)) ? MUA_BTB_IDATA_HWORDS : 0;
-    // DE can defer a source only if its current DE route is disabled and a
-    // corresponding later EX route is enabled. Retention caches ready values;
-    // it does not change this admission rule.
+    // Ordinary deferred sources have a proven later route. Live-load forwarding
+    // additionally permits waiting in EX for an arbitrarily delayed response.
+    // Both need the EX operand mux and capture-on-readiness path below.
     localparam EX_DEFERRED_OPERANDS = (MUA_FORWARDING == 1) &&
         (((MUA_FORWARD_EX_TO_DE == 0) && (MUA_FORWARD_MEM_TO_EX == 1)) ||
          ((MUA_FORWARD_MEM_TO_DE == 0) &&
-          ((MUA_FORWARD_MEM_TO_EX == 1) || (MUA_FORWARD_WB_TO_EX == 1))));
+          ((MUA_FORWARD_MEM_TO_EX == 1) || (MUA_FORWARD_WB_TO_EX == 1))) ||
+         (MUA_FORWARD_WB_TO_EX == 1));
     wire [31:0] replay_pmp_addr;
     wire replay_pmp_priv_m;
     wire [1:0] replay_pmp_allow;
@@ -192,6 +194,7 @@ module uqu_core #(
     wire [31:0] hazard_ex_rs [0:2];
     wire [2:0] hazard_ex_rs_ready;
     wire [2:0] de_used, de_need_now, de_ex_used, de_captured, de_rs_ready, de_guaranteed, ex_rs_ready;
+    wire [2:0] de_deferred;
     wire [1:0] de_fu, de_a_sel, de_b_sel, de_pending;
     wire [4:0] de_op, de_rd, de_rd1;
     wire [31:0] de_imm, de_pass, de_csr_src, de_next_pc, de_target;
@@ -231,6 +234,8 @@ module uqu_core #(
     wire [4:0] wb_cause;
     wire [31:0] wb_tval, wb_result;
     wire wb_result_valid, wb_we0, wb_we1;
+    wire wb_registered_result_valid;
+    wire [31:0] wb_registered_result;
     wire predictor_invalidate = (ISA_ZIFENCEI == 1) && wb_retire && (wb_system_q == `UQU_SYS_FENCEI);
     wire xif_id_valid, xif_issued, xif_accepted, xif_cleanup_valid, xif_cleanup_ready;
     wire xif_de_cancel, xif_kill_valid, xif_kill_ready, xif_drain_ready, draining;
@@ -257,6 +262,8 @@ module uqu_core #(
     wire wb_csr = (wb_kind_q == `UQU_WB_CSR);
     wire wb_forwardable = wb_result_valid && !wb_csr;
     wire [31:0] wb_forward_data = wb_csr ? wb_data_q : wb_result;
+    wire wb_registered_forwardable = wb_registered_result_valid && !wb_csr;
+    wire [31:0] wb_registered_forward_data = wb_csr ? wb_data_q : wb_registered_result;
 
     uqu_pipeline_ctrl #(.ISA_ZIFENCEI(ISA_ZIFENCEI)) u_ctrl (
         .clk_i(clk_i), .rst_ni(rst_ni), .if_valid_i(if_valid),
@@ -330,7 +337,8 @@ module uqu_core #(
         .ISA_E(ISA_E), .ISA_M(ISA_M), .MUA_MUL(MUA_MUL), .ISA_ZFINX(ISA_ZFINX), .XIF(XIF), .XIF_NUM_RS(XIF_NUM_RS), .XIF_DUALWRITE(XIF_DUALWRITE),
         .MUA_FORWARDING(MUA_FORWARDING), .MUA_FORWARD_EX_TO_DE(MUA_FORWARD_EX_TO_DE),
         .MUA_FORWARD_MEM_TO_DE(MUA_FORWARD_MEM_TO_DE), .MUA_FORWARD_MEM_TO_EX(MUA_FORWARD_MEM_TO_EX),
-        .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX), .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION)
+        .MUA_FORWARD_WB_TO_DE(MUA_FORWARD_WB_TO_DE), .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX),
+        .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION)
     ) u_hazard (
         .clk_i(clk_i), .rst_ni(rst_ni), .de_valid_i(de_valid_q), .de_clear_i(de_flush || de_fire || xif_de_cancel),
         .de_rs0_addr_i(de_rs_addr[0]), .de_rs1_addr_i(de_rs_addr[1]), .de_rs2_addr_i(de_rs_addr[2]),
@@ -343,16 +351,23 @@ module uqu_core #(
         .mem_c_i(mem_c_payload), .mem_c_captured_i(mem_c_captured),
         .mem_c_o(mem_mul_addend), .mem_c_ready_o(mem_mul_addend_ready),
         .de_rs0_o(de_rs[0]), .de_rs1_o(de_rs[1]), .de_rs2_o(de_rs[2]), .de_rs_ready_o(de_rs_ready), .de_rs_ex_guaranteed_o(de_guaranteed),
+        .de_rs_ex_deferred_o(de_deferred),
         .ex_valid_i(ex_valid_q), .ex_rs0_addr_i(ex_rs_addr_q[0]), .ex_rs1_addr_i(ex_rs_addr_q[1]), .ex_rs2_addr_i(ex_rs_addr_q[2]),
         .ex_rs0_i(ex_rs_data_q[0]), .ex_rs1_i(ex_rs_data_q[1]), .ex_rs2_i(ex_rs_data_q[2]),
         .ex_rs_used_i(ex_used_q), .ex_rs_captured_i(ex_captured_q),
         .ex_rs0_o(hazard_ex_rs[0]), .ex_rs1_o(hazard_ex_rs[1]), .ex_rs2_o(hazard_ex_rs[2]), .ex_rs_ready_o(hazard_ex_rs_ready),
         .ex_pending_i(ex_pending_q), .ex_rd0_i(ex_rd_q), .ex_rd1_i(ex_rd1_q),
         .ex_result_available_i(ex_forwardable), .ex_result_forwardable_i(ex_forwardable), .ex_result_i(ex_result), .ex_advance_i(ex_fire),
+        .ex_load_i(ex_lsu_q && !ex_mem_we_q && !ex_exception),
         .mem_valid_i(mem_valid_q), .mem_pending_i(mem_pending_q), .mem_rd0_i(mem_rd_q), .mem_rd1_i(mem_rd1_q),
         .mem_result_available_i(mem_forwardable), .mem_result_forwardable_i(mem_forwardable), .mem_result_i(mem_result), .mem_advance_i(mem_fire),
+        .mem_load_i(mem_lsu_q && !mem_we_q && !mem_exception),
         .wb_valid_i(wb_valid_q), .wb_pending_i(wb_pending_q), .wb_rd0_i(wb_rd_q), .wb_rd1_i(wb_rd1_q),
-        .wb_result_available_i(wb_forwardable), .wb_result_forwardable_i(wb_forwardable), .wb_result_i(wb_forward_data), .wb_advance_i(wb_fire)
+        .wb_result_available_i(wb_forwardable), .wb_result_forwardable_i(wb_forwardable), .wb_result_i(wb_forward_data), .wb_advance_i(wb_fire),
+        .wb_load_i(wb_lsu_q && wb_rd_we_q),
+        .wb_registered_result_available_i(wb_registered_forwardable),
+        .wb_registered_result_forwardable_i(wb_registered_forwardable),
+        .wb_registered_result_i(wb_registered_forward_data)
     );
     uqu_stage_de #(
         .ISA_E(ISA_E), .ISA_M(ISA_M), .MUA_MUL(MUA_MUL), .ISA_C(ISA_C), .ISA_ZFINX(ISA_ZFINX), .ISA_ZIFENCEI(ISA_ZIFENCEI),
@@ -364,6 +379,7 @@ module uqu_core #(
         .priv_m_i(de_priv_m_q), .debug_mode_i(1'b0), .tw_i(mstatus[21]), .frm_i(frm),
         .exception_valid_i(de_exception_q), .exception_cause_i(de_cause_q), .exception_tval_i(de_tval_q),
         .rs0_i(de_rs[0]), .rs1_i(de_rs[1]), .rs2_i(de_rs[2]), .rs_ready_i(de_rs_ready), .rs_ex_guaranteed_i(de_guaranteed),
+        .rs_ex_deferred_i(de_deferred),
         .rs0_addr_o(de_rs_addr[0]), .rs1_addr_o(de_rs_addr[1]), .rs2_addr_o(de_rs_addr[2]),
         .rs_used_o(de_used), .rs_need_now_o(de_need_now), .rs_ex_used_o(de_ex_used), .rs_captured_o(de_captured),
         .native_o(), .late_c_o(late_c_de), .fu_o(de_fu), .op_o(de_op), .a_sel_o(de_a_sel), .b_sel_o(de_b_sel), .imm_o(de_imm),
@@ -401,7 +417,7 @@ module uqu_core #(
         .exception_valid_o(ex_exception), .exception_cause_o(ex_cause), .exception_tval_o(ex_tval)
     );
     wire lsu_res_valid, lsu_res_registered, lsu_res_exception, lsu_res_ready;
-    wire [31:0] lsu_res_data, lsu_res_forward_data, lsu_res_tval;
+    wire [31:0] lsu_res_data, lsu_res_forward_data, lsu_res_load_data, lsu_res_tval;
     wire [4:0] lsu_res_cause;
     reg wb_lsu_q;
     uqu_stage_mem #(.ISA_M(ISA_M), .MUA_MUL(MUA_MUL)) u_mem (
@@ -415,6 +431,7 @@ module uqu_core #(
         .lsu_res_valid_o(lsu_res_valid), .lsu_res_registered_o(lsu_res_registered),
         .lsu_res_data_o(lsu_res_data), .lsu_res_exception_valid_o(lsu_res_exception),
         .lsu_res_forward_data_o(lsu_res_forward_data),
+        .lsu_res_load_data_o(lsu_res_load_data),
         .lsu_res_exception_cause_o(lsu_res_cause), .lsu_res_exception_tval_o(lsu_res_tval),
         .lsu_busy_o(lsu_busy), .pmp_valid_o(mem_pmp_valid), .pmp_addr_o(mem_pmp_addr), .pmp_size_o(mem_pmp_size),
         .pmp_access_o(mem_pmp_access), .pmp_priv_m_o(mem_pmp_priv_m), .pmp_allow_i(mem_pmp_allow),
@@ -431,6 +448,7 @@ module uqu_core #(
         .lsu_i(wb_lsu_q), .lsu_res_valid_i(lsu_res_valid), .lsu_res_registered_i(lsu_res_registered),
         .lsu_res_data_i(lsu_res_data), .lsu_res_exception_valid_i(lsu_res_exception),
         .lsu_res_forward_data_i(lsu_res_forward_data),
+        .lsu_res_load_data_i(lsu_res_load_data),
         .lsu_res_exception_cause_i(lsu_res_cause), .lsu_res_exception_tval_i(lsu_res_tval), .lsu_res_ready_o(lsu_res_ready),
         .kind_i(wb_kind_q), .result_i(wb_data_q), .rd_we_i(wb_rd_we_q), .rd_i(wb_rd_q), .pc_i(wb_pc_q), .instr_i(wb_original_q),
         .csr_addr_i(wb_csr_addr_q), .csr_op_i(wb_csr_op_q), .csr_src_i(wb_csr_src_q), .csr_src_zero_i(wb_csr_zero_q),
@@ -448,6 +466,7 @@ module uqu_core #(
         .retire_o(wb_retire), .exception_fire_o(wb_exception_fire), .mret_o(wb_mret),
         .exception_valid_o(wb_exception), .exception_cause_o(wb_cause), .exception_tval_o(wb_tval), .exception_pc_o(),
         .result_valid_o(wb_result_valid), .result_o(wb_result),
+        .registered_result_valid_o(wb_registered_result_valid), .registered_result_o(wb_registered_result),
         .we0_o(wb_we0), .waddr0_o(wb_waddr0), .wdata0_o(wb_wdata0), .we1_o(wb_we1), .waddr1_o(wb_waddr1), .wdata1_o(wb_wdata1),
         .mstatus_o(mstatus), .mie_o(mie), .mip_o(mip), .mtvec_o(mtvec), .mepc_o(mepc), .pmpcfg_o(pmpcfg), .pmpaddr_o(pmpaddr), .frm_o(frm), .fflags_o()
     );

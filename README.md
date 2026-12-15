@@ -165,10 +165,11 @@ flowchart LR
     MEM -.->|"MEM → EX"| EX
     WB -.->|"WB → EX"| EX
     WB -.->|"late C → EX2"| MEM
+    LOAD["LSU selected response<br/>live or buffered"] --> WB
 
     classDef stage stroke:#3b82f6,stroke-width:2px
     classDef boundary stroke:#8b5cf6,stroke-width:3px
-    class DE,EX,MEM,WB stage
+    class DE,EX,MEM,WB,LOAD stage
     class DE_EX,EX_MEM,MEM_WB boundary
     linkStyle 6,7,8,9,10,11 stroke:#d97706,stroke-width:2px
 ```
@@ -177,14 +178,21 @@ flowchart LR
 | --- | --- |
 | EX → DE | `MUA_FORWARDING && MUA_FORWARD_EX_TO_DE` |
 | MEM → DE | `MUA_FORWARDING && MUA_FORWARD_MEM_TO_DE` |
-| WB → DE | `MUA_FORWARDING` (no separate path selector) |
+| WB → DE | `MUA_FORWARDING && MUA_FORWARD_WB_TO_DE` |
 | MEM → EX | `MUA_FORWARDING && MUA_FORWARD_MEM_TO_EX` |
 | WB → EX | `MUA_FORWARDING && MUA_FORWARD_WB_TO_EX` |
 | Registered WB → MEM/EX2 C | `MUA_FORWARDING`, for `dadda_mac` internal MAC only |
 
-All five ordinary routes default to enabled. The late-C route is independent of the ordinary WB-to-EX selector. A matching producer must have a valid,
-forwardable result; otherwise the consumer waits or uses a proven EX-bypass
-guarantee. Load data becomes forwardable after registering a successful response.
+All five ordinary routes default to enabled. WB selects one qualified destination
+result, whether it comes from the MEM/WB payload, the LSU response buffer, or a
+live LSU response. The WB-to-DE and WB-to-EX switches control these generic routes
+independently of the producer. Loads require byte selection/extension, live WB
+ownership, a valid destination and successful completion; faults never forward.
+The dedicated late-C route retains its registered-primary-result contract and is
+independent of both ordinary WB path selectors. An enabled WB-to-EX route also
+permits a native EX consumer to enter EX waiting for an older load; execution
+waits until its operands are ready, without assuming a fixed memory latency.
+Branch/JALR and register CSR operands still require current readiness in DE.
 Store data is resolved in EX. Paired XIF results forward only the primary
 destination; the secondary waits for register-file visibility. See the
 [hazard contract](docs/uqu_spec.arch.md#4-configurable-operand-forwarding).
@@ -193,6 +201,18 @@ Captured EX operands connect directly from the parent-owned registers. The
 core omits later EX bypass muxes when the configured DE routes require capture
 before admission, and retains them for deferred operands where needed. This
 specialization applies with DE operand retention enabled or disabled.
+
+The LSU retains fallback response data/error/valid when WB cannot consume a
+completion immediately. A ready WB can consume the live response directly;
+buffering does not insert a mandatory response cycle. Operand forwarding is
+independent of this response-storage and architectural commitment contract.
+
+Use `rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and `rv32i_wb_both`
+to compare WB route selection. `rv32i` enables both routes. Generic forwarding
+trades fewer load-dependent waits for a combinational memory-response path
+through WB into DE/EX; measure timing separately from cycle counts. Abstract
+perfsim still rejects effective WB routes; use native RTL flows for the default
+configuration.
 
 Instruction fetch tracks two ordered outstanding requests and reserves response
 storage before presenting each request. The default frontend has no

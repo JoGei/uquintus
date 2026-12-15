@@ -27,6 +27,7 @@ module uqu_stage_wb #(
     input  wire         lsu_res_valid_i,
     input  wire         lsu_res_registered_i,
     input  wire [31:0]  lsu_res_data_i,
+    input  wire [31:0]  lsu_res_load_data_i,
     input  wire [31:0]  lsu_res_forward_data_i,
     input  wire         lsu_res_exception_valid_i,
     input  wire [4:0]   lsu_res_exception_cause_i,
@@ -97,6 +98,8 @@ module uqu_stage_wb #(
     output wire [31:0]  exception_pc_o,
     output wire         result_valid_o,
     output wire [31:0]  result_o,
+    output wire         registered_result_valid_o,
+    output wire [31:0]  registered_result_o,
     output wire         we0_o,
     output wire [4:0]   waddr0_o,
     output wire [31:0]  wdata0_o,
@@ -213,13 +216,21 @@ module uqu_stage_wb #(
         memory_fault ? lsu_res_exception_tval_i :
         (kind_i == KIND_EBREAK) ? 32'd0 : csr_tval;
     assign exception_pc_o = exception_valid_o ? pc_i : 32'd0;
-    assign result_valid_o = valid_o && !fault && destination_nonzero &&
+    assign registered_result_valid_o = valid_o && !fault && destination_nonzero &&
                             ((kind_i != KIND_CSR) || retire_o) &&
                             (!lsu_i || lsu_res_registered_i);
-    // Forwarding candidate is separate from the live response used to write
-    // the GPR file at retirement. Availability/faults qualify result_valid_o.
-    assign result_o = is_xif ? xif_result_data_i[31:0] :
+    // The dedicated late-MAC view retains the registered-only LSU contract.
+    // Ordinary and matching XIF candidates keep their existing availability;
+    // CSR candidates are available only on successful retirement.
+    assign registered_result_o = is_xif ? xif_result_data_i[31:0] :
         (kind_i == KIND_CSR) ? csr_rdata : lsu_i ? lsu_res_forward_data_i : result_i;
+    // Generic WB routes also accept a successful live load on its commitment
+    // edge. Retained LSU results remain available while WB is held. Candidate
+    // data is unmasked; fault/ownership/commit controls qualify availability.
+    assign result_valid_o = registered_result_valid_o ||
+        (retire_o && lsu_i && (kind_i == KIND_RESULT) && destination_nonzero);
+    assign result_o = is_xif ? xif_result_data_i[31:0] :
+        (kind_i == KIND_CSR) ? csr_rdata : lsu_i ? lsu_res_load_data_i : result_i;
     assign we0_o = retire_o && destination_nonzero;
     assign waddr0_o = we0_o ? selected_rd : 5'd0;
     assign wdata0_o = we0_o ? selected_result : 32'd0;

@@ -153,6 +153,7 @@ class ControlTest(WBTest):
         for _ in range(8):
             r = await self.cycle(held, ready=0)
             assert r['result_valid'] and r['result'] == held['result'] and not r['we0']
+            assert r['registered_result_valid'] and r['registered_result'] == held['result']
         assert self.model.csr.instret == before
         await self.cycle(held)
         assert self.model.csr.instret == before+1
@@ -419,26 +420,57 @@ class MemoryTest(WBTest):
     async def run_phase(self):
         self.raise_objection()
         await self.initialize()
+        # A nonmemory WB owner ignores unrelated response candidates. Both
+        # producer views retain ordinary-result availability under backpressure.
+        for ready in (0, 1):
+            r = await self.cycle(token(result=0x10203040), ready=ready,
+                                 lsu_res_valid=1, lsu_res_registered=1,
+                                 lsu_res_data=0xDEADBEEF, lsu_res_load_data=0xDEADBEEF,
+                                 lsu_res_forward_data=0x2468ACE0)
+            assert r['result_valid'] and r['registered_result_valid']
+            assert r['result'] == r['registered_result'] == 0x10203040
         for store in (False, True):
             item = token(rd_we=int(not store), result=0x1000, pc=0x9000)
             for _ in range(4):
                 r = await self.cycle(item, lsu=1)
                 assert not r['valid'] and not r['retire'] and not r['result_valid']
-            # Candidate forwarding sees the old registered word, never a live
-            # bus response. Qualification still blocks consumption of that word.
+            # Generic WB routes see the live candidate. The dedicated late-MAC
+            # view keeps its registered candidate; neither qualifies this load
+            # while its live response is blocked from commitment.
             r = await self.cycle(item, lsu=1, lsu_res_valid=1,
-                                 lsu_res_data=0x13579BDF, lsu_res_forward_data=0x2468ACE0, ready=0)
+                                 lsu_res_data=0x13579BDF, lsu_res_forward_data=0x2468ACE0,
+                                 lsu_res_load_data=0x13579BDF, ready=0)
             assert not r['result_valid'] and not r['we0']
-            assert int(self.dut.result_o.value) == 0x2468ACE0
-            # Raw bus response can retire/write at this edge, never bypass.
-            r = await self.cycle(item, lsu=1, lsu_res_valid=1, lsu_res_data=0xDEADBEEF)
-            assert r['retire'] and not r['result_valid']
+            assert not r['registered_result_valid']
+            assert int(self.dut.result_o.value) == 0x13579BDF
+            assert int(self.dut.registered_result_o.value) == 0x2468ACE0
+            # A successful live response uses the same generic WB producer as
+            # ALU results, on the same edge as architectural commitment.
+            r = await self.cycle(item, lsu=1, lsu_res_valid=1,
+                                 lsu_res_data=0xDEADBEEF, lsu_res_load_data=0xDEADBEEF)
+            assert r['retire'] and not r['registered_result_valid']
+            assert r['result_valid'] == int(not store)
             assert r['wdata0'] == (0 if store else 0xDEADBEEF)
-            # A response held by the LSU becomes a registered forwarding source.
+            blocked = [dict(ready=0), dict(valid=0), dict(flush=1),
+                       dict(rst_n=0), dict(trap=1),
+                       dict(lsu_res_exception_valid=1, lsu_res_exception_cause=5)]
+            if self.params['DEBUG']:
+                blocked.append(dict(debug_enter=1))
+            for controls in blocked:
+                r = await self.cycle(item, lsu=1, lsu_res_valid=1,
+                                     lsu_res_load_data=0x87654321, **controls)
+                assert not r['result_valid'] and not r['registered_result_valid']
+                assert int(self.dut.result_o.value) == 0x87654321
+            r = await self.cycle(token(rd=0), lsu=1, lsu_res_valid=1,
+                                 lsu_res_load_data=0x12345678)
+            assert not r['result_valid'] and not r['registered_result_valid'] and not r['we0']
+            # Both views expose a buffered result, including under backpressure.
             for ready in (0, 0, 1):
                 r = await self.cycle(item, lsu=1, lsu_res_valid=1, lsu_res_registered=1,
-                                     lsu_res_data=0x89ABCDEF, lsu_res_forward_data=0x89ABCDEF, ready=ready)
+                                     lsu_res_data=0x89ABCDEF, lsu_res_load_data=0x89ABCDEF,
+                                     lsu_res_forward_data=0x89ABCDEF, ready=ready)
                 assert r['result_valid'] == int(not store)
+                assert r['registered_result_valid'] == int(not store)
             r = await self.cycle(item, lsu=1, lsu_res_valid=1, lsu_res_exception_valid=1,
                 lsu_res_exception_cause=7 if store else 5, lsu_res_exception_tval=0x1000, ready=0)
             assert r['exception_valid'] and not r['exception_fire'] and not r['we0']
@@ -446,6 +478,7 @@ class MemoryTest(WBTest):
                 lsu_res_exception_valid=1, lsu_res_exception_cause=7 if store else 5,
                 lsu_res_exception_tval=0x1000)
             assert r['exception_fire'] and not r['retire']
+            assert not r['result_valid'] and not r['registered_result_valid']
             assert self.model.csr.words[0x341] == 0x9000
         self.drop_objection()
 

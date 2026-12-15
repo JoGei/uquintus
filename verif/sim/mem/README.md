@@ -29,6 +29,7 @@ validation/payload cannot be reinterpreted by changing live inputs.
 | --- | --- |
 | `lsu_res_valid_o`, `lsu_res_ready_i` | Pending transaction completion, independent of the current MEM token. |
 | `lsu_res_data_o[31:0]` | Selected/extended load value; zero for stores/errors. |
+| `lsu_res_load_data_o[31:0]` | Unmasked live-or-buffered load candidate for generic commit-qualified WB forwarding. |
 | `lsu_res_forward_data_o[31:0]` | Unmasked existing response-register candidate; no live bus-data path. |
 | `lsu_res_exception_valid_o`, `lsu_res_exception_cause_o[4:0]`, `lsu_res_exception_tval_o[31:0]` | Bus error status, cause and original effective address. |
 | `lsu_res_registered_o` | Completion is buffered; eligible for registered-only forwarding. |
@@ -37,7 +38,10 @@ validation/payload cannot be reinterpreted by changing live inputs.
 
 The core routes this channel into WB. A successful response can retire while
 MEM issues the next request. An error or unresolved older WB response blocks
-younger effects. The LSU buffers nonbackpressurable bus responses if WB stalls.
+younger effects. The LSU retains an unconsumed response until the parent accepts
+it, preserving data/error/valid under WB backpressure. A ready WB consumes the
+live response directly, without an extra buffer cycle. See the
+[LSU response contract](../lsu/README.md#wb-response-endpoint).
 
 `result_o` is the unmasked pass-through value or effective-address metadata,
 independent of completion and faults. It is never a loaded value; `load_result_valid_o` is tied

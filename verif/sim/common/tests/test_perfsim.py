@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT/'verif/sim/common'))
 sys.path.insert(0, str(ROOT/'verif/perfsim'))
 import perfsim
+import config_frontend
 from dependencies import digest, extract, fetch, load_lock
 from model import describe, render, render_external_bindings
 from config_frontend import load_configurations, write_configuration
@@ -26,6 +27,21 @@ from calibrate import statistics, write_summary, materialize_matrix
 
 class PerfsimTests(unittest.TestCase):
     def setUp(self):
+        # Queue-model infrastructure tests use explicit no-forwarding fixtures.
+        # Production defaults now include live WB forwarding and must fail closed.
+        fixture = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture.cleanup)
+        self.fixture_root = Path(fixture.name)
+        (self.fixture_root/'config').mkdir()
+        shutil.copyfile(ROOT/'config/selectors.json', self.fixture_root/'config/selectors.json')
+        for path in (ROOT/'config').glob('*.yml'):
+            config = yaml.safe_load(path.read_text())
+            if isinstance(config, dict) and 'MUA_FORWARDING' in config:
+                config['MUA_FORWARDING'] = 0
+                (self.fixture_root/'config'/path.name).write_text(yaml.safe_dump(config))
+        override = patch.object(config_frontend, 'ROOT', self.fixture_root)
+        override.start()
+        self.addCleanup(override.stop)
         self.config = perfsim.configurations(['rv32im_dadda'], 1, 1)[0]['config']
 
     def test_registered_bpu_clock_and_sparse_event_visibility(self):
@@ -71,25 +87,49 @@ class PerfsimTests(unittest.TestCase):
         no_m = dict(self.config, ISA_M=0)
         self.assertEqual(describe(no_m)['id'], describe(dict(no_m, MUA_MUL='iterative', MUA_MULDIV_ITERUNROLL=1))['id'])
         self.assertEqual(describe(no_m)['coverage']['MUA_MUL'], 'recorded_inactive')
-        self.assertNotEqual(original['id'], describe(dict(self.config, MUA_FORWARDING=0))['id'])
+        self.assertNotEqual(original['id'], describe(dict(self.config, MUA_FORWARDING=1,
+                            MUA_FORWARD_WB_TO_DE=0, MUA_FORWARD_WB_TO_EX=0), contract='map_dse')['id'])
 
     def test_unsupported_active_features_fail_closed(self):
         for name in ('ISA_E', 'ISA_ZFINX', 'ISA_PMP', 'XIF', 'DEBUG', 'ISA_ZIFENCEI'):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 describe(dict(self.config, **{name: 1}))
         for change in (dict(MUA_BTB='direct'), dict(MUA_BRANCH_PREDICTOR='bimodal'),
-                       dict(MUA_FORWARD_MEM_TO_DE=0)):
+                       dict(MUA_FORWARDING=1, MUA_FORWARD_MEM_TO_DE=0)):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 describe(dict(self.config, **change))
         # Disabled paths do not require a model when forwarding is globally off.
         describe(dict(self.config, MUA_FORWARDING=0, MUA_FORWARD_MEM_TO_DE=0))
+
+    def test_live_wb_routes_require_rtl_until_modeled(self):
+        for contract in ('queue', 'map_dse'):
+            for name in ('MUA_FORWARD_WB_TO_DE', 'MUA_FORWARD_WB_TO_EX'):
+                config = dict(self.config, MUA_FORWARDING=1,
+                              MUA_FORWARD_WB_TO_DE=0, MUA_FORWARD_WB_TO_EX=0)
+                config[name] = 1
+                with self.subTest(contract=contract, name=name):
+                    with self.assertRaisesRegex(ValueError, name + '=1.*RTL'):
+                        describe(config, contract=contract)
+        # Generic WB routes are inactive under the master, even if selected.
+        describe(dict(self.config, MUA_FORWARDING=0,
+                      MUA_FORWARD_WB_TO_DE=1, MUA_FORWARD_WB_TO_EX=1))
+        disabled = dict(self.config, MUA_FORWARDING=1,
+                        MUA_FORWARD_WB_TO_DE=0, MUA_FORWARD_WB_TO_EX=0)
+        model = describe(disabled, contract='map_dse')
+        self.assertFalse(model['schedule']['forward_wb_to_de'])
+        self.assertFalse(model['schedule']['forward_wb_to_ex'])
+        self.assertTrue(model['schedule']['forward_ex_to_de'])
+        self.assertIn('forward_wb_to_de=false', render_external_bindings(model))
+        defaults = yaml.safe_load((ROOT/'config/rv32i.yml').read_text())
+        with self.assertRaisesRegex(ValueError, 'live-WB.*RTL'):
+            describe(defaults)
 
     def test_memory_latency_and_no_template_placeholders(self):
         for latency in (0, -1, True, 1.5, 10001):
             with self.subTest(latency=latency), self.assertRaises(ValueError):
                 describe(self.config, latency)
         for mul in ('iterative', 'dadda', 'dadda_mac'):
-            for forwarding in (0, 1):
+            for forwarding in (0,):
                 d = describe(dict(self.config, MUA_MUL=mul, MUA_FORWARDING=forwarding), 2, 3)
                 text = render(d)
                 self.assertNotIn('@', text)
@@ -148,7 +188,7 @@ class PerfsimTests(unittest.TestCase):
             self.assertNotEqual(model['id'],original['id'])
 
     def test_config_entry_point_accepts_preset_filename_and_path(self):
-        inputs=['rv32im_dadda','rv32im_dadda.yml',str(ROOT/'config/rv32im_dadda.yml')]
+        inputs=['rv32im_dadda','rv32im_dadda.yml',str(self.fixture_root/'config/rv32im_dadda.yml')]
         plans=[load_configurations([name])[0]['resolved'] for name in inputs]
         self.assertTrue(all(plan==plans[0] for plan in plans))
         self.assertEqual(plans[0]['configuration']['parameters'],self.config)
@@ -299,7 +339,7 @@ class PerfsimTests(unittest.TestCase):
             self.assertTrue(all(r['config']['ISA_C']==1 for r in rows))
             self.assertTrue(all(set(r['config'])==set(self.config) for r in rows))
             self.assertEqual(len({r['resolved']['functional_id'] for r in rows}),1)
-            self.assertEqual(len({r['model']['id'] for r in rows}),10)
+            self.assertEqual(len({r['model']['id'] for r in rows}),9)
             invalid=Path(tmp)/'matrix.yml'
             invalid.write_text(yaml.safe_dump(dict(base='rv32im_dadda',prefix='test',common={},
                                                    cases=dict(bad=dict(UNKNOWN_PARAMETER=1)))))

@@ -33,16 +33,20 @@ selected, extended load result, or zero for stores/errors. The
 original effective address. Both stores and loads require a response, at least
 one cycle after grant. There is no response-ready bus signal, timeout or retry.
 
-A response can retire/write the GPR file in its arrival cycle. If WB is blocked,
-the LSU captures data/status exactly once and holds the completion despite bus
-input changes. `res_registered_o` is high only for such buffered data: raw bus
-responses **must not** be used for DE/EX forwarding. If WB retires a raw load,
-its value becomes available through the register file after that edge.
+A response can retire/write the GPR file in its arrival cycle. A blocked WB
+makes the LSU capture data/status exactly once and hold the completion despite
+bus input changes.
+`res_registered_o` is high only for such buffered data.
 
 `res_forward_data_o` exposes the existing buffered-result register directly,
 without response-valid/error masking or a live bus-data mux. It is a candidate
 only: WB must still require a registered, successful load response before
 forwarding it. This adds no storage or latency; stale/invalid contents are ignored.
+
+`res_load_data_o` is a separate unmasked selected/extended candidate, choosing
+the retained word when one exists or the live bus word otherwise. Generic
+WB-to-DE/EX1 routes consume it only with WB's successful commitment
+qualifier. It never replaces the separate registered candidate for late MAC C.
 
 There is one accepted outstanding transaction. A successful consumed response
 may overlap the next grant, giving one operation per clock with next-cycle

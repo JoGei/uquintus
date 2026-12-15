@@ -17,6 +17,7 @@ module uqu_de_pipeline_tb #(
     parameter MUA_FORWARD_MEM_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_EX = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
+    parameter MUA_FORWARD_WB_TO_DE = 1,
     parameter MUA_DE_OPERAND_RETENTION = 0,
     parameter MUA_REGFILE_IMPL = 0
 ) (
@@ -96,7 +97,7 @@ module uqu_de_pipeline_tb #(
     wire [31:0] gpr [0:2];
     wire [31:0] de_source [0:2];
     wire [31:0] ex_source [0:2];
-    wire [2:0] de_used, de_now, de_ex_used, de_captured, de_ready, de_guaranteed, ex_ready;
+    wire [2:0] de_used, de_now, de_ex_used, de_captured, de_ready, de_guaranteed, de_deferred, ex_ready;
     wire stage_valid, stage_ready, de_fire, ex_advance;
     wire fault;
     wire [4:0] cause, rd;
@@ -242,6 +243,7 @@ module uqu_de_pipeline_tb #(
         .MUA_FORWARD_MEM_TO_DE(MUA_FORWARD_MEM_TO_DE),
         .MUA_FORWARD_MEM_TO_EX(MUA_FORWARD_MEM_TO_EX),
         .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX),
+        .MUA_FORWARD_WB_TO_DE(MUA_FORWARD_WB_TO_DE),
         .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION),
         .ISA_E(ISA_E),
         .ISA_ZFINX(ISA_ZFINX)
@@ -265,6 +267,11 @@ module uqu_de_pipeline_tb #(
         .de_rs2_o(de_source[2]),
         .de_rs_ready_o(de_ready),
         .de_rs_ex_guaranteed_o(de_guaranteed),
+        .de_rs_ex_deferred_o(de_deferred),
+        .ex_load_i(1'b0), .mem_load_i(1'b0), .wb_load_i(1'b0),
+        .wb_registered_result_available_i(wb_result_available_i),
+        .wb_registered_result_forwardable_i(wb_result_forwardable_i),
+        .wb_registered_result_i(wb_result_i),
         .ex_valid_i(ex_valid_q),
         .ex_rs0_addr_i(ex_addr_q[0]),
         .ex_rs1_addr_i(ex_addr_q[1]),
@@ -337,6 +344,7 @@ module uqu_de_pipeline_tb #(
         .rs2_i(de_source[2]),
         .rs_ready_i(de_ready),
         .rs_ex_guaranteed_i(de_guaranteed),
+        .rs_ex_deferred_i(de_deferred),
         .rs0_addr_o(de_addr[0]),
         .rs1_addr_o(de_addr[1]),
         .rs2_addr_o(de_addr[2]),

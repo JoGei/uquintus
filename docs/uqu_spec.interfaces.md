@@ -135,9 +135,18 @@ For native data accesses, MEM owns request validation/presentation and transfers
 the instruction to WB on grant. WB owns response completion and precise fault
 entry. A successful WB response may overlap a different MEM request/grant;
 an older response error shall block that younger request immediately. WB may
-write a successful load into the GPR file at the response edge. DE/EX operand
-forwarding shall use registered data only; a blocked WB response is captured
-by the LSU, independently of pipeline advancement.
+write a successful load into the GPR file at the response edge. Generic
+`MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX` routes may consume that same
+selected/extended result after WB ownership/fault qualification. Both default
+on under `MUA_FORWARDING`; their meaning is independent of whether the result
+comes from MEM/WB, the LSU buffer, or the live LSU interface. The dedicated
+late-MAC-C route retains its registered-result contract.
+
+LSU captures a blocked WB response independently of pipeline advancement,
+retaining data/error/valid until acceptance because OBI provides no response
+backpressure. A ready WB consumes the live response directly; buffering does
+not insert a mandatory cycle. Cancellation still drains the external transaction
+without architectural effects, preserving request/pending/identity state.
 
 This limit applies to the core-facing ports; external caches and memory systems
 may perform multiple downstream transactions internally. Multiple outstanding

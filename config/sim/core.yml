@@ -21,6 +21,7 @@ parameters:
   - MUA_FORWARD_MEM_TO_DE
   - MUA_FORWARD_MEM_TO_EX
   - MUA_FORWARD_WB_TO_EX
+  - MUA_FORWARD_WB_TO_DE
   - MUA_DE_OPERAND_RETENTION
   - MUA_C_IMPL
   - MUA_C_DECOMPRESS_STAGE
@@ -47,6 +48,7 @@ parameters:
   - MUA_FPU_PIPE_CONFIG
   - MUA_FPU_DIVSQRT
 tests:
+  - load_bypass
   - mul_split
   - hart_id
   - csrs

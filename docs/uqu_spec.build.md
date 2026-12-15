@@ -294,6 +294,13 @@ All hardware presets explicitly set boolean `MUA_DE_OPERAND_RETENTION`,
 defaulting to zero for continuous DE source resolution. The additional
 `config/rv32i_retained.yml` preset enables optional hazard-unit DE operand
 retention; it otherwise matches `rv32i`.
+All presets explicitly state generic WB destination switches
+`MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX`, both defaulting to one under
+`MUA_FORWARDING`. They forward qualified WB results regardless of producer,
+including live and buffered load responses. The complete presets
+`rv32i_wb_none`, `rv32i_wb_de`, `rv32i_wb_ex`, and `rv32i_wb_both` select neither
+route, DE only, EX only, and both routes. Baseline `rv32i` enables both routes.
+The LSU retains its fallback response buffer in every configuration.
 Generated headers shall use the applicable build output directory
 in [build, Section 6](uqu_spec.build.md#6-build-output-naming). Selector definitions shall not supply implicit hardware
 configuration defaults: each configuration shall still set all parameters.
@@ -420,7 +427,7 @@ joining combined selections and `_` separating fields. The optional enabled-only
 | Physical memory protection | `[_pmp]` | `ISA_PMP`. |
 | Debug | `[_dbg]` | `DEBUG`. |
 | General-purpose register file | `_mua-gpr:{ff,latch}` | `MUA_REGFILE_IMPL`. |
-| Forwarding | `_mua-fw:none` or `_mua-fw:[ex2de+][mem2de+][mem2ex+][wb2ex+]wb2de` | Master `MUA_FORWARDING`, followed by enabled individual forwarding paths in the displayed order and the fixed WB-to-DE path. |
+| Forwarding | `_mua-fw:none` or enabled tokens `ex2de`, `mem2de`, `mem2ex`, `wb2ex`, `wb2de` joined by `+` | Master `MUA_FORWARDING`, followed by enabled individual forwarding paths in the displayed order; both WB routes have independent switches. |
 | DE operand retention | `[_mua-opret]` | `MUA_DE_OPERAND_RETENTION`; this describes operand retention rather than an instruction buffer. |
 | Compressed handling | `[_mua-c:{decompr-if,decompr-de,decode}]` | Present only for `ISA_C=1`; `MUA_C_IMPL` and, for decompression, `MUA_C_DECOMPRESS_STAGE`. |
 | Branch prediction | `_mua-bp:{none,stnt,bimodal+entries<N>}` | `MUA_BRANCH_PREDICTOR`: `none`, `static_not_taken` or `bimodal`. Include `MUA_BP_ENTRIES` only for bimodal mode. |
@@ -432,11 +439,10 @@ joining combined selections and `_` separating fields. The optional enabled-only
 | Shared iterative arithmetic | `[_mua-mdu:unroll<factor>]` | `MUA_MULDIV_ITERUNROLL`, when M is enabled and at least one MUL/DIV implementation is iterative. |
 | FPU implementation | `[_mua-fpu:<backend>+pipe-<placement>+fma<N>+divsqrt<N>+noncomp<N>+conv<N>]` | Present only for `ISA_ZFINX=1`; `MUA_FPU_DIVSQRT`, `MUA_FPU_PIPE_CONFIG`, then the four `MUA_FPU_PIPE_REGS_*` counts in the displayed order. Use the validated YAML labels for backend and placement. |
 
-`mua-fw:none` shall mean that the master forwarding switch is disabled,
-irrespective of the inactive individual path settings. With the master enabled,
-WB-to-DE forwarding shall always be listed explicitly as `wb2de`. Consequently,
-disabling all four individually configurable paths shall produce
-`mua-fw:wb2de`, distinct from `mua-fw:none`.
+`mua-fw:none` means that no ordinary forwarding route is enabled, either because
+the master is disabled or all five individual selectors are zero. With the master
+enabled, each selected route appears once in the fixed order above. Complete
+parameter fingerprints distinguish configurations with the same display label.
 
 Direct compressed decoding shall use `mua-c:decode`; the inactive decompressor
 placement shall not appear. MUL and DIV shall share the single

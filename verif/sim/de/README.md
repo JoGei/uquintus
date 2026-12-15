@@ -69,17 +69,21 @@ The stage exports three architectural source addresses, `rs_used_o`,
 `rs_need_now_o` and `rs_ex_used_o` to the core-owned
 [hazard unit](../hazard/README.md). Slot 0/1/2 corresponds to native rs1/rs2/rs3;
 XIF slot 2 instead reads old rd. Hazard-resolved values arrive on
-`rs0_i`, `rs1_i`, `rs2_i`, accompanied by current readiness and EX guarantees.
+`rs0_i`, `rs1_i`, `rs2_i`, accompanied by current readiness, EX guarantees
+and explicit wait-in-EX permission (`rs_ex_deferred_i`).
 
 Branches/JALR, register CSR sources and XIF operands require values in DE.
 Native EX consumers, including integer store data, may use current readiness
-or a proven future EX bypass. Unused sources do not block. Known exception
+or a proven future EX bypass. The optional live-load EX route may also grant
+explicit permission to wait for a pending load in EX; this is not a
+next-cycle result guarantee. DE-required operands still need current readiness.
+Unused sources do not block. Known exception
 tokens do not wait for computation operands.
 
 Source-use/address outputs describe the retained instruction independently of live reset, slot-valid, flush, transfer-permission and downstream-ready controls. They do not depend on branch comparison outcomes or live XIF response fields, keeping hazard feedback and protocol signal dependencies acyclic. The parent qualifies hazard-slot occupancy and retention capture separately; nonzero source intent from an empty or flushed slot authorizes no action. Instruction-local fetch/decode/privilege faults still suppress source use.
 
 `rs_captured_o` identifies currently correct values. When admission relies on
-an EX guarantee, the parent must preserve that source's address/use and an
+an EX guarantee or deferred permission, the parent must preserve that source's address/use and an
 uncaptured bit in DE/EX, then resolve it in EX. `a_o`, `b_o`, `c_o` and
 `store_data_o` contain zero for currently unavailable register values and
 must not be consumed as if a guarantee had validated them. The parent retains

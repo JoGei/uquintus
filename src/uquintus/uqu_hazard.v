@@ -15,6 +15,7 @@ module uqu_hazard #(
     parameter MUA_FORWARD_EX_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_EX = 1,
+    parameter MUA_FORWARD_WB_TO_DE = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
     parameter MUA_DE_OPERAND_RETENTION = 0
 ) (
@@ -47,6 +48,7 @@ module uqu_hazard #(
     output wire [31:0] de_rs2_o,
     output wire [2:0]  de_rs_ready_o,
     output wire [2:0]  de_rs_ex_guaranteed_o,
+    output wire [2:0]  de_rs_ex_deferred_o,
     input  wire        ex_valid_i,
     input  wire [4:0]  ex_rs0_addr_i,
     input  wire [4:0]  ex_rs1_addr_i,
@@ -68,6 +70,7 @@ module uqu_hazard #(
     input  wire        ex_result_forwardable_i,
     input  wire [31:0] ex_result_i,
     input  wire        ex_advance_i,
+    input  wire        ex_load_i,
     input  wire        mem_valid_i,
     input  wire [1:0]  mem_pending_i,
     input  wire [4:0]  mem_rd0_i,
@@ -76,6 +79,7 @@ module uqu_hazard #(
     input  wire        mem_result_forwardable_i,
     input  wire [31:0] mem_result_i,
     input  wire        mem_advance_i,
+    input  wire        mem_load_i,
     input  wire        wb_valid_i,
     input  wire [1:0]  wb_pending_i,
     input  wire [4:0]  wb_rd0_i,
@@ -83,10 +87,16 @@ module uqu_hazard #(
     input  wire        wb_result_available_i,
     input  wire        wb_result_forwardable_i,
     input  wire [31:0] wb_result_i,
-    input  wire        wb_advance_i
+    input  wire        wb_advance_i,
+    input  wire        wb_load_i,
+    input  wire        wb_registered_result_available_i,
+    input  wire        wb_registered_result_forwardable_i,
+    input  wire [31:0] wb_registered_result_i
 );
     localparam THIRD_SOURCE = ((ISA_M == 1) && (MUA_MUL == `UQU_MUL_DADDA_MAC)) || (ISA_ZFINX == 1) || ((XIF == 1) && (XIF_NUM_RS == 3));
     localparam SECOND_DESTINATION = (XIF == 1) && (XIF_DUALWRITE == 1);
+    localparam WB_TO_DE = (MUA_FORWARDING == 1) && (MUA_FORWARD_WB_TO_DE == 1);
+    localparam WB_TO_EX = (MUA_FORWARDING == 1) && (MUA_FORWARD_WB_TO_EX == 1);
 
     wire [4:0] de_addr [0:2];
     wire [4:0] ex_addr [0:2];
@@ -116,9 +126,11 @@ module uqu_hazard #(
     wire ex_result_usable = ex_result_available_i && ex_result_forwardable_i;
     wire mem_result_usable = mem_result_available_i && mem_result_forwardable_i;
     wire wb_result_usable = wb_result_available_i && wb_result_forwardable_i;
-    // WB movement is part of the uniform producer descriptor. No future-WB
-    // bypass guarantee is needed: enabled WB-to-DE already supplies its value.
-    wire unused_wb_advance = wb_advance_i;
+    // Ordinary routes use the successful WB candidate regardless of whether
+    // its data came from boundary registers or a live/retained LSU response.
+    // The separate late-C route keeps its registered-result contract.
+    wire wb_registered_result_usable = wb_registered_result_available_i &&
+                                      wb_registered_result_forwardable_i;
 
     function [1:0] match_destination;
         input valid;
@@ -140,9 +152,9 @@ module uqu_hazard #(
         ((ISA_E == 0) || !mem_c_addr_i[4]);
     // Captured payload is authoritative. No RF fallback, MEM result bypass or
     // live memory response is allowed here; WB's descriptor must be registered.
-    assign mem_c_o = mem_c_addr_i == 5'd0 ? 32'd0 : mem_c_captured_i ? mem_c_i : wb_result_i;
+    assign mem_c_o = mem_c_addr_i == 5'd0 ? 32'd0 : mem_c_captured_i ? mem_c_i : wb_registered_result_i;
     assign mem_c_ready_o = mem_c_live && ((mem_c_addr_i == 5'd0) || mem_c_captured_i ||
-        ((MUA_FORWARDING == 1) && mem_c_wb_match[0] && !mem_c_wb_match[1] && wb_result_usable));
+        ((MUA_FORWARDING == 1) && mem_c_wb_match[0] && !mem_c_wb_match[1] && wb_registered_result_usable));
 
     genvar source_idx;
     generate
@@ -169,6 +181,7 @@ module uqu_hazard #(
                 reg [31:0] de_value;
                 reg de_ready;
                 reg de_guaranteed;
+                reg de_deferred;
                 reg [31:0] ex_value;
                 reg ex_ready;
 
@@ -176,6 +189,7 @@ module uqu_hazard #(
                     de_value = 32'd0;
                     de_ready = 1'b0;
                     de_guaranteed = 1'b0;
+                    de_deferred = 1'b0;
                     if (de_live) begin
                         if (de_addr[source_idx] == 5'd0) begin
                             de_ready = 1'b1;
@@ -187,6 +201,11 @@ module uqu_hazard #(
                         end else if (late_de && (|de_mem_match)) begin
                             de_guaranteed = de_mem_match[0] && !de_mem_match[1] && mem_primary_registered_i;
                         end else if (|de_ex_match) begin
+                            // A pending load has no fixed completion cycle. A
+                            // native EX consumer may wait in EX with an uncaptured
+                            // source; DE-consumed sources and late C cannot do so.
+                            de_deferred = WB_TO_EX && !de_rs_need_now_i[source_idx] &&
+                                de_ex_match[0] && !de_ex_match[1] && ex_load_i;
                             // Select candidate data by producer identity and
                             // configured route, independently of availability.
                             if (de_ex_match[0] && (MUA_FORWARDING == 1) &&
@@ -200,6 +219,8 @@ module uqu_hazard #(
                                 end
                             end
                         end else if (|de_mem_match) begin
+                            de_deferred = WB_TO_EX && !de_rs_need_now_i[source_idx] &&
+                                de_mem_match[0] && !de_mem_match[1] && mem_load_i;
                             if (de_mem_match[0] && (MUA_FORWARDING == 1) &&
                                 (MUA_FORWARD_MEM_TO_DE == 1)) de_value = mem_result_i;
                             if (de_mem_match[0] && mem_result_usable && (MUA_FORWARDING == 1)) begin
@@ -213,8 +234,12 @@ module uqu_hazard #(
                                 end
                             end
                         end else if (|de_wb_match) begin
-                            if (de_wb_match[0] && (MUA_FORWARDING == 1)) de_value = wb_result_i;
-                            if (de_wb_match[0] && wb_result_usable && (MUA_FORWARDING == 1)) begin
+                            // Never defer past the edge that removes the producer:
+                            // EX-only forwarding cannot capture its value in DE.
+                            de_deferred = WB_TO_EX && !late_de && !de_rs_need_now_i[source_idx] &&
+                                de_wb_match[0] && !de_wb_match[1] && wb_load_i && !wb_advance_i;
+                            if (de_wb_match[0] && WB_TO_DE) de_value = wb_result_i;
+                            if (de_wb_match[0] && wb_result_usable && WB_TO_DE) begin
                                 de_ready = 1'b1;
                             end
                         end else begin
@@ -242,8 +267,9 @@ module uqu_hazard #(
                             end
                         end else if (|ex_wb_match) begin
                             if (ex_wb_match[0] && (MUA_FORWARDING == 1) &&
-                                ((MUA_FORWARD_WB_TO_EX == 1) || late_ex)) ex_value = wb_result_i;
-                            if (ex_wb_match[0] && wb_result_usable && (MUA_FORWARDING == 1) &&
+                                ((MUA_FORWARD_WB_TO_EX == 1) || late_ex))
+                                ex_value = late_ex ? wb_registered_result_i : wb_result_i;
+                            if (ex_wb_match[0] && (late_ex ? wb_registered_result_usable : wb_result_usable) && (MUA_FORWARDING == 1) &&
                                 ((MUA_FORWARD_WB_TO_EX == 1) || late_ex)) begin
                                 ex_ready = 1'b1;
                             end
@@ -254,6 +280,7 @@ module uqu_hazard #(
                 assign de_resolved[source_idx] = de_value;
                 assign de_rs_ready_o[source_idx] = de_ready;
                 assign de_rs_ex_guaranteed_o[source_idx] = de_guaranteed;
+                assign de_rs_ex_deferred_o[source_idx] = de_deferred;
                 assign ex_resolved[source_idx] = ex_value;
                 assign ex_rs_ready_o[source_idx] = ex_ready;
 
@@ -282,6 +309,7 @@ module uqu_hazard #(
                 assign ex_resolved[source_idx] = 32'd0;
                 assign de_rs_ready_o[source_idx] = 1'b0;
                 assign de_rs_ex_guaranteed_o[source_idx] = 1'b0;
+                assign de_rs_ex_deferred_o[source_idx] = 1'b0;
                 assign ex_rs_ready_o[source_idx] = 1'b0;
             end
         end
@@ -295,6 +323,7 @@ module uqu_hazard #(
             ((MUA_FORWARD_EX_TO_DE != 0) && (MUA_FORWARD_EX_TO_DE != 1)) ||
             ((MUA_FORWARD_MEM_TO_DE != 0) && (MUA_FORWARD_MEM_TO_DE != 1)) ||
             ((MUA_FORWARD_MEM_TO_EX != 0) && (MUA_FORWARD_MEM_TO_EX != 1)) ||
+            ((MUA_FORWARD_WB_TO_DE != 0) && (MUA_FORWARD_WB_TO_DE != 1)) ||
             ((MUA_FORWARD_WB_TO_EX != 0) && (MUA_FORWARD_WB_TO_EX != 1)) ||
             ((MUA_DE_OPERAND_RETENTION != 0) && (MUA_DE_OPERAND_RETENTION != 1))) begin : gen_invalid
             uqu_hazard_invalid_configuration invalid_configuration ();

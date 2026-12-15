@@ -100,6 +100,13 @@ class HazardsTest(DETest):
                 for downstream in (0, 1):
                     await self.check(instr=encoding, rs_ready=ready,
                                      rs_ex_guaranteed=guaranteed, ready=downstream)
+        # Deferral permits waiting in EX; it never validates a DE operand.
+        for encoding, accepted in ((word(), True), (word(0x23, rd=4, funct3=2), True),
+                                   (0x00208463, False), (0x000080E7, False),
+                                   (word(0x73, funct3=1), False)):
+            r = await self.check(instr=encoding, rs_ready=0, rs_ex_deferred=7)
+            assert bool(r['valid']) == accepted
+            assert r['rs_captured'] == 0
         # Native ALU sources can rely on a future EX bypass, but branches/CSRs
         # must have their values in DE. No fault waits for ordinary sources.
         r = await self.check(instr=word(), rs_ready=0, rs_ex_guaranteed=3)

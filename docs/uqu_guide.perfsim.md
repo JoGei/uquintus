@@ -1,5 +1,14 @@
 # Performance simulation and design-space exploration
 
+> Current configuration limit: generic WB forwarding now includes live loads.
+> The abstract models reject enabled `MUA_FORWARD_WB_TO_DE` or
+> `MUA_FORWARD_WB_TO_EX` under the forwarding master, including the current
+> `rv32i` default. Use `rv32i_wb_none` with `map_dse`, or disable forwarding
+> globally for legacy `queue`.
+> Use native RTL benchmarks for enabled WB routes. Historical examples and
+> accuracy matrices below require requalification before reuse with new defaults.
+
+
 Use perfsim to compare execution cycles across complete core configurations before spending time on RTL simulation and physical implementation. ETISS executes the ELF using CoreDSL-derived ISA behavior; CorePerfDSL and upstream MAPExplorer schedule multiple timing configurations from that functional stream. Area and frequency still come from synthesis and implementation.
 
 The [perfsim specification](uqu_spec.perfsim.md) defines the model contract. The [implementation guide](uqu_guide.impl.md) explains how to combine cycle estimates with physical timing and area. Treat estimates as experimental until the particular hardware, workload and memory environment have passed a matched RTL comparison.

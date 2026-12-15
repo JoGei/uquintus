@@ -423,22 +423,24 @@ class CoreTest(uvm_test):
                 'wb_we0','wb_waddr0','wb_wdata0','wb_cause','wb_tval','trap_valid','trap_pc','trap_cause',
                 'redirect_valid','redirect_addr','de_valid_q','ex_valid_q','mem_valid_q','wb_valid_q',
                 'priv_m_q','mstatus','mie','mip','mtvec','mepc','de_pc_q','mem_pc_q',
-                'wb_we1','wb_waddr1','wb_wdata1')}
+                'wb_we1','wb_waddr1','wb_wdata1', 'de_fire', 'ex_fire',
+                'ex_pc_q', 'dmem_rvalid_i', 'dmem_err_i', 'dmem_req_o',
+                'dmem_gnt_i', 'wb_result_valid')}
         self.edge_o=o
         o.update({n:self.signal(n) for n in ('de_ex_used', 'de_captured',
-            'de_guaranteed', 'ex_used_q', 'ex_captured_q')})
+            'de_guaranteed', 'de_deferred', 'ex_used_q', 'ex_captured_q')})
         if self.params['MUA_MUL'] in (13,):
             o.update({n:self.signal(n) for n in ('ex_mul_phase2', 'ex_result_available',
                 'ex_forwardable', 'ex_fire', 'ex_pc_q', 'mem_mul_phase2', 'mem_mul_high',
                 'mem_mul_row_b', 'mem_data_q', 'mem_store_data_q', 'mem_fire', 'mem_flush',
                 'mem_lsu_q', 'dmem_req_o', 'mem_pmp_valid')})
-        if self.params['MUA_BRANCH_PREDICTOR'] != 0 and self.params['MUA_BTB'] != 0:
-            o.update({n:self.signal(n) for n in ('de_fire','de_control_flow','de_branch_taken',
-                'de_next_pc','de_predicted_next_pc_q','de_redirect','predictor_invalidate')})
+        o.update({n:self.signal(n) for n in ('de_control_flow','de_branch_taken',
+            'de_next_pc','de_predicted_next_pc_q','de_redirect','predictor_invalidate')})
         if rst:
             if self.signal('de_fire'):
                 missing = o['de_ex_used'] & ~o['de_captured']
-                assert not missing & ~o['de_guaranteed'], 'EX admission without capture or guarantee'
+                assert not missing & ~(o['de_guaranteed'] | o['de_deferred']), \
+                    'EX admission without capture, guarantee or explicit deferred load'
                 self.deferred_admissions += int(bool(missing))
             # With all used operands captured, EX must consume the parent-held
             # values even if a current MEM/WB writer names the same register.
