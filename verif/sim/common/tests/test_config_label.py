@@ -23,7 +23,7 @@ BASE_LABEL = (
 )
 FORWARD_PARAMS = (
     "MUA_FORWARD_EX_TO_DE", "MUA_FORWARD_MEM_TO_DE",
-    "MUA_FORWARD_MEM_TO_EX", "MUA_FORWARD_WB_TO_EX",
+    "MUA_FORWARD_MEM_TO_EX", "MUA_FORWARD_WB_TO_EX", "MUA_FORWARD_WB_TO_DE",
 )
 
 
@@ -79,16 +79,27 @@ class ConfigurationLabelTests(unittest.TestCase):
                     dict(self.base, XIF=1, XIF_NUM_RS=count, XIF_DUALWRITE=dual)))
 
     def test_every_forwarding_combination_and_master_switch(self):
-        tokens = ("ex2de", "mem2de", "mem2ex", "wb2ex")
-        for values in itertools.product((0, 1), repeat=4):
+        tokens = ("ex2de", "mem2de", "mem2ex", "wb2ex", "wb2de")
+        for values in itertools.product((0, 1), repeat=5):
             config = dict(self.base, **dict(zip(FORWARD_PARAMS, values)))
-            expected = "+".join([token for token, enabled in zip(tokens, values) if enabled]
-                                + ["wb2de"])
+            expected = "+".join(token for token, enabled in zip(tokens, values) if enabled) or "none"
             with self.subTest(values=values):
                 self.assertIn(f"_mua-fw:{expected}_", configuration_label(config))
                 disabled = configuration_label(dict(config, MUA_FORWARDING=0))
                 self.assertEqual(disabled, BASE_LABEL.replace(
                     "mua-fw:ex2de+mem2de+mem2ex+wb2ex+wb2de", "mua-fw:none"))
+
+    def test_generic_wb_paths_and_response_storage_are_distinct(self):
+        for de, ex, buffer in itertools.product((0, 1), repeat=3):
+            config = dict(self.base, MUA_FORWARD_WB_TO_DE=de,
+                          MUA_FORWARD_WB_TO_EX=ex, MUA_LSU_RESPONSE_BUFFER=buffer)
+            label = configuration_label(config)
+            paths = label.split("_mua-fw:")[1].split("_")[0].split("+")
+            self.assertEqual("wb2de" in paths, bool(de))
+            self.assertEqual("wb2ex" in paths, bool(ex))
+            self.assertEqual("mua-lsu-response:buffer" in label, bool(buffer))
+            self.assertNotIn("mua-load-fw:", label)
+            self.assertIn("_mua-fw:none_", configuration_label(dict(config, MUA_FORWARDING=0)))
 
     def test_all_compressed_strategies_and_inactive_placement(self):
         for stage in ("if", "de"):

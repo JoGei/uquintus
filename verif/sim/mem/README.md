@@ -29,6 +29,7 @@ validation/payload cannot be reinterpreted by changing live inputs.
 | --- | --- |
 | `lsu_res_valid_o`, `lsu_res_ready_i` | Pending transaction completion, independent of the current MEM token. |
 | `lsu_res_data_o[31:0]` | Selected/extended load value; zero for stores/errors. |
+| `lsu_res_load_data_o[31:0]` | Unmasked live-or-buffered load candidate for generic commit-qualified WB forwarding. |
 | `lsu_res_forward_data_o[31:0]` | Unmasked existing response-register candidate; no live bus-data path. |
 | `lsu_res_exception_valid_o`, `lsu_res_exception_cause_o[4:0]`, `lsu_res_exception_tval_o[31:0]` | Bus error status, cause and original effective address. |
 | `lsu_res_registered_o` | Completion is buffered; eligible for registered-only forwarding. |
@@ -37,7 +38,13 @@ validation/payload cannot be reinterpreted by changing live inputs.
 
 The core routes this channel into WB. A successful response can retire while
 MEM issues the next request. An error or unresolved older WB response blocks
-younger effects. The LSU buffers nonbackpressurable bus responses if WB stalls.
+younger effects. Default `MUA_LSU_RESPONSE_BUFFER=0` omits fallback response
+storage and requires the parent to reserve WB capacity and accept or cancel each
+response on arrival. The integrated core satisfies this contract. A standalone
+parent that can withhold `lsu_res_ready_i` after request acceptance must explicitly
+select `MUA_LSU_RESPONSE_BUFFER=1`, retaining data/error/valid until consumption.
+The buffer does not insert a mandatory response cycle when WB is ready. See the
+[LSU response contract](../lsu/README.md#wb-response-endpoint).
 
 `result_o` is the unmasked pass-through value or effective-address metadata,
 independent of completion and faults. It is never a loaded value; `load_result_valid_o` is tied
@@ -52,6 +59,7 @@ Reset clears control only and requires coordinated bus reset.
 
 ```sh
 make test COMPONENT=mem CONFIG=rv32i
+make test COMPONENT=mem CONFIG=rv32i_lsu_response_buffer
 make test COMPONENT=mem_pipeline CONFIG=rv32i_pmp
 make lint COMPONENT=mem CONFIG=rv32i
 ```

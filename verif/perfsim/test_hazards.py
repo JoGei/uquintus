@@ -23,7 +23,7 @@ def main():
     files=[*source,ROOT/'verif/perfsim/models/uqu_hazard_windows.h',ROOT/'verif/perfsim/tests/hazard_windows_rtl.cpp',Path(__file__),ROOT/'config/selectors.json']
     hashes={str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
     version=subprocess.check_output(['verilator','--version'],text=True).strip()
-    cases=[(1,m,r) for m in range(16) for r in (0,1)]+[(0,0,r) for r in (0,1)]
+    cases=[(1,m,r) for m in range(32) for r in (0,1)]+[(0,0,r) for r in (0,1)]
     names=[f'f{f}_m{m}_r{r}' for f,m,r in cases]
     record=dict(schema_version=1,kind='regression',configuration_scope='component',component='perfsim_hazards',
         configuration=dict(name='perfsim-hazards',parameters={}),target='verilator',selection='native_rtl_equivalence',
@@ -43,7 +43,7 @@ def main():
                     cmd=['verilator','--cc','--exe','--build','-j',str(a.jobs),'-Wno-fatal','--top-module','uqu_hazard','-Mdir',str(cache),
                         '-GMUA_FORWARDING='+str(f),'-GMUA_FORWARD_EX_TO_DE='+str(bool(m&1)*1),
                         '-GMUA_FORWARD_MEM_TO_DE='+str(bool(m&2)*1),'-GMUA_FORWARD_MEM_TO_EX='+str(bool(m&4)*1),
-                        '-GMUA_FORWARD_WB_TO_EX='+str(bool(m&8)*1),'-GMUA_DE_OPERAND_RETENTION='+str(r),'-I'+str(folder/'include'),
+                        '-GMUA_FORWARD_WB_TO_EX='+str(bool(m&8)*1),'-GMUA_FORWARD_WB_TO_DE='+str(bool(m&16)*1),'-GMUA_DE_OPERAND_RETENTION='+str(r),'-I'+str(folder/'include'),
                         *map(str,source),str(ROOT/'verif/perfsim/tests/hazard_windows_rtl.cpp'),'-CFLAGS',
                         f'-std=c++17 -DUQU_MASTER={f} -DUQU_MASK={m} -DUQU_RETAIN={r} -I'+str(ROOT/'verif/perfsim/models')]
                     subprocess.run(cmd,stdout=log,stderr=subprocess.STDOUT,check=True)

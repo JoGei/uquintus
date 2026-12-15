@@ -249,6 +249,7 @@ class RandomizedTest(HazardTest):
                     i[stage+'_result_forwardable'] = self.rng.randrange(2)
                     i[stage+'_advance'] = self.rng.randrange(2)
                     i[stage+'_result'] = self.rng.getrandbits(32)
+                    i[stage+'_load'] = self.rng.randrange(2)
                 await self.check(i, edge=True)
         self.report()
         self.drop_objection()
@@ -306,18 +307,22 @@ async def late_c(dut):
     # A matching MEM owner always blocks an older matching WB result.
     await drive(ex_late_c=1, ex_rs2_addr=3, mem_pending=1, mem_rd0=3,
         mem_result_available=1, mem_result_forwardable=1, mem_result=111,
-        wb_pending=1, wb_rd0=3, wb_result_available=1, wb_result_forwardable=1, wb_result=222)
+        wb_pending=1, wb_rd0=3, wb_result_available=1, wb_result_forwardable=1, wb_result=999,
+        wb_registered_result_available=1, wb_registered_result_forwardable=1, wb_registered_result=222)
     assert not int(dut.ex_rs_ready_o.value) & 4
     for registered in (0, 1):
         await drive(ex_late_c=1, ex_rs2_addr=3, mem_late_c=1, mem_c_addr=3,
-            wb_pending=1, wb_rd0=3, wb_result_available=registered, wb_result_forwardable=1, wb_result=222)
+            wb_pending=1, wb_rd0=3, wb_result_available=1, wb_result_forwardable=1, wb_result=999,
+            wb_registered_result_available=registered, wb_registered_result_forwardable=1,
+            wb_registered_result=222)
         assert bool(int(dut.ex_rs_ready_o.value) & 4) == bool(fw and registered)
         assert bool(int(dut.mem_c_ready_o.value)) == bool(fw and registered)
         if fw and registered:
             assert int(dut.ex_rs2_o.value) == int(dut.mem_c_o.value) == 222
     # Captured payload remains authoritative over a different current WB value.
     await drive(mem_late_c=1, mem_c_addr=3, mem_c_captured=1, mem_c=0xaabbccdd,
-        wb_pending=1, wb_rd0=3, wb_result_available=1, wb_result_forwardable=1, wb_result=222)
+        wb_pending=1, wb_rd0=3, wb_result_available=1, wb_result_forwardable=1, wb_result=999,
+        wb_registered_result_available=1, wb_registered_result_forwardable=1, wb_registered_result=222)
     assert int(dut.mem_c_ready_o.value) and int(dut.mem_c_o.value) == 0xaabbccdd
     await drive(mem_late_c=1, mem_c_addr=0, mem_c=0xffffffff)
     assert int(dut.mem_c_ready_o.value) and int(dut.mem_c_o.value) == 0
@@ -326,8 +331,113 @@ async def late_c(dut):
                     ex_primary_registered=1, ex_result_available=1, ex_result_forwardable=1)
         assert not int(dut.de_rs_ex_guaranteed_o.value) & 4
         await drive(mem_late_c=1, mem_c_addr=3, wb_pending=2, wb_rd1=3,
-                    wb_result_available=1, wb_result_forwardable=1)
+                    wb_result_available=1, wb_result_forwardable=1,
+                    wb_registered_result_available=1, wb_registered_result_forwardable=1)
         assert not int(dut.mem_c_ready_o.value)
     # No match never authorizes the stale, uncaptured payload.
     await drive(mem_late_c=1, mem_c_addr=3, mem_c=0xffffffff)
     assert not int(dut.mem_c_ready_o.value)
+
+
+@cocotb.test(timeout_time=1000, timeout_unit='us')
+async def live_load(dut):
+    """Generic WB routes cover pipeline/retained/live data; loads may wait in EX."""
+    p = json.loads(os.environ['UQU_COMPONENT_PARAMS'])
+    de_enabled = bool(p['MUA_FORWARDING'] and p['MUA_FORWARD_WB_TO_DE'])
+    ex_enabled = bool(p['MUA_FORWARDING'] and p['MUA_FORWARD_WB_TO_EX'])
+
+    async def drive(**changes):
+        dut.clk_i.value = 0
+        for name, value in dict(defaults(), **changes).items():
+            getattr(dut, 'rst_ni' if name == 'rst_n' else name+'_i').value = value
+        await Timer(1, units='ns')
+
+    await drive(rst_n=0)
+    dut.clk_i.value = 1
+    await Timer(1, units='ns')
+    third = bool((p['ISA_M'] and p['MUA_MUL'] == 13) or p['ISA_ZFINX'] or
+                 (p['XIF'] and p['XIF_NUM_RS'] == 3))
+    for slot in range(3 if third else 2):
+        bit = 1 << slot
+        source = slot+1
+        # All three WB data sources use the same normalized result descriptor.
+        # The registered descriptor is separate and cannot authorize ordinary
+        # forwarding when the generic WB result is unavailable or disallowed.
+        for origin, value in (('pipeline', 0x11223344), ('buffered', 0xFFFF8123),
+                              ('live', 0x76543210)):
+            load = origin != 'pipeline'
+            producer = dict(wb_pending=1, wb_rd0=source, wb_load=int(load),
+                            wb_result=value, wb_registered_result=0xBAD0BAD0,
+                            wb_registered_result_available=int(origin != 'live'),
+                            wb_registered_result_forwardable=1)
+            for available, permitted, advance in itertools.product(range(2), repeat=3):
+                await drive(**producer, wb_result_available=available,
+                            wb_result_forwardable=permitted, wb_advance=advance)
+                valid = bool(available and permitted)
+                assert bool(int(dut.de_rs_ready_o.value) & bit) == bool(valid and de_enabled)
+                assert bool(int(dut.ex_rs_ready_o.value) & bit) == bool(valid and ex_enabled)
+                assert not int(dut.de_rs_ex_guaranteed_o.value) & bit
+                assert bool(int(dut.de_rs_ex_deferred_o.value) & bit) == bool(
+                    load and not advance and ex_enabled)
+                for consumer, enabled in (('de', de_enabled), ('ex', ex_enabled)):
+                    candidate = int(getattr(dut, consumer+'_rs'+str(slot)+'_o').value)
+                    if enabled:
+                        assert candidate == value  # independent of success qualifier
+                    else:
+                        assert candidate == 0
+            # A younger producer owns the source even with a successful WB result.
+            await drive(**producer, wb_result_available=1, wb_result_forwardable=1,
+                        mem_pending=1, mem_rd0=source)
+            assert not (int(dut.de_rs_ready_o.value) | int(dut.ex_rs_ready_o.value)) & bit
+            assert not int(dut.de_rs_ex_deferred_o.value) & bit
+            # Ready EX operands remain authoritative after their producer passes.
+            await drive(**producer, wb_result_available=1, wb_result_forwardable=1,
+                        ex_rs_captured=bit, **{'ex_rs'+str(slot): 0xABCDEF12})
+            assert int(getattr(dut, 'ex_rs'+str(slot)+'_o').value) == 0xABCDEF12
+            assert int(dut.ex_rs_ready_o.value) & bit
+            await drive(**producer, wb_result_available=1, wb_result_forwardable=1,
+                        de_rs_used=0, ex_rs_used=0)
+            assert not int(dut.de_rs_ready_o.value) and not int(dut.ex_rs_ready_o.value)
+            assert not int(dut.de_rs_ex_deferred_o.value)
+        # An unresolved load in any older stage permits waiting only in EX.
+        for stage in ('ex', 'mem', 'wb'):
+            owner = {stage+'_pending': 1, stage+'_rd0': source, stage+'_load': 1}
+            await drive(**owner)
+            assert bool(int(dut.de_rs_ex_deferred_o.value) & bit) == ex_enabled
+            assert not int(dut.de_rs_ex_guaranteed_o.value) & bit
+            await drive(**owner, de_rs_need_now=bit)
+            assert not int(dut.de_rs_ex_deferred_o.value) & bit
+        # The last WB cycle cannot supply a newly admitted EX consumer next cycle.
+        await drive(wb_pending=1, wb_rd0=source, wb_load=1, wb_advance=1,
+                    wb_result_available=1, wb_result_forwardable=1, wb_result=0x1234)
+        assert not int(dut.de_rs_ex_deferred_o.value) & bit
+        assert bool(int(dut.de_rs_ready_o.value) & bit) == de_enabled
+    # x0 does not acquire a load dependency or carry incoming memory data.
+    await drive(de_rs0_addr=0, ex_rs0_addr=0, wb_load=1, wb_rd0=0,
+                wb_pending=1, wb_result_available=1, wb_result_forwardable=1, wb_result=0x1234)
+    assert int(dut.de_rs0_o.value) == int(dut.ex_rs0_o.value) == 0
+    assert not int(dut.de_rs_ex_deferred_o.value) & 1
+    if p['XIF'] and p['XIF_DUALWRITE']:
+        await drive(wb_load=1, wb_rd1=1, wb_pending=2, wb_result_available=1,
+                    wb_result_forwardable=1, wb_result=0x1234)
+        assert not (int(dut.de_rs_ready_o.value) | int(dut.ex_rs_ready_o.value) |
+                    int(dut.de_rs_ex_deferred_o.value)) & 1
+    # Only the dedicated registered descriptor can supply the late-C channel.
+    if p['ISA_M'] and p['MUA_MUL'] == 13:
+        await drive(wb_load=1, wb_rd0=3, wb_pending=1, wb_result_available=1,
+                    wb_result_forwardable=1, wb_result=123, mem_late_c=1, mem_c_addr=3,
+                    de_late_c=1, ex_late_c=1)
+        assert not int(dut.mem_c_ready_o.value)
+        assert not int(dut.ex_rs_ready_o.value) & 4
+        assert not int(dut.de_rs_ex_deferred_o.value) & 4
+        for stage in ('ex', 'mem'):
+            await drive(de_late_c=1, **{stage+'_load':1, stage+'_rd0':3, stage+'_pending':1})
+            assert not int(dut.de_rs_ex_deferred_o.value) & 4
+    # Optional DE retention captures a successful transient value.
+    if p['MUA_DE_OPERAND_RETENTION'] and de_enabled:
+        await drive(wb_load=1, wb_rd0=1, wb_pending=1, wb_result_available=1,
+                    wb_result_forwardable=1, wb_result=0x12345678, wb_advance=1)
+        dut.clk_i.value = 1
+        await Timer(1, units='ns')
+        await drive(de_rs0=0xBAD0BAD0)
+        assert int(dut.de_rs0_o.value) == 0x12345678

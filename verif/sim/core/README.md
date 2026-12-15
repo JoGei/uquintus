@@ -75,6 +75,11 @@ training and recovery. EX operands select the resolved
 register, PC, immediate or zero as decoded. Store data is resolved in EX.
 An operand admitted under a next-cycle bypass guarantee is captured once it
 becomes ready if EX is held; it cannot disappear when its producer drains.
+The generic WB-to-EX route also permits explicitly deferred native
+EX operands to wait in EX for a variable-latency load response. This is separate
+from a next-cycle guarantee. Branch/JALR and register CSR operands consumed in
+DE must be ready before admission. Deferred load admission stops when a WB
+producer is completing, so a newly admitted consumer cannot miss its response.
 Captured EX words connect directly from the parent-owned operand registers.
 The core derives `EX_DEFERRED_OPERANDS` from the configured DE/EX forwarding
 routes. If no later guarantee can be emitted, EX readiness follows the occupied
@@ -101,9 +106,31 @@ event, including an interrupt with an empty WB slot. Synchronous WB exceptions
 save the owner's privilege. No current-privilege fallback feeds CSR permissions.
 
 MEM issues a load/store and advances on grant; WB owns its response and
-completion. A raw load response can write the GPR file at retirement, but
-becomes available to dependent operands only after registration: through a
-buffered WB response or the updated GPR file. CSR results become available at successful WB commit.
+completion. A successful raw load response writes the GPR file at retirement.
+`MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX` independently enable
+all eligible WB results for their respective consumers, including live or
+buffered load responses. Both default to 1 and require `MUA_FORWARDING`.
+WB selects the result source; the hazard unit applies route and operand
+qualification. Disabling a route suppresses ordinary arithmetic WB results
+as well as load results on that route.
+The late MEM multiply-accumulate operand remains on its registered forwarding
+contract. CSR results become available at successful WB commit.
+
+`MUA_LSU_RESPONSE_BUFFER=0` is the default and omits LSU fallback response
+data/error/valid registers. Set it to one for independently backpressured
+response sinks; it is separate from generic WB forwarding. The integrated controller always consumes a legal
+live response immediately, or drains it if canceled; it does not backpressure
+an ordinary LSU WB owner. A passive monitor in `uqu_core_tb.sv` checks this
+obligation in all core and checked ELF simulations, including when buffering is
+enabled. It also checks WB ownership and successful load commitment on the
+response edge. This is simulation evidence for the current integration, not a
+formal proof or permission for an arbitrary standalone LSU parent to stall.
+
+Current XIF attachment preserves this invariant: an older XIF WB owner blocks
+new LSU requests, and an LSU WB owner keeps `xif_result_ready_o` low. The
+coprocessor retains its result until its instruction owns WB. Future shared
+writeback arbitration or retirement backpressure may require enabling the LSU
+buffer; native DMEM cannot backpressure a response once issued.
 
 WB faults and MRET redirect through the controller. WB is not flushed by its
 own accepted event; its boundary is cleared by accepted transfer. Younger
@@ -125,6 +152,7 @@ make test COMPONENT=core CONFIG=rv32i_pmp
 make test COMPONENT=core CONFIG=rv32i_retained
 make test COMPONENT=core CONFIG=rv32i_zifencei
 make test COMPONENT=core CONFIG=rv32i_xif TEST=xif
+make test COMPONENT=core CONFIG=rv32i_lsu_response_buffer TEST=load_bypass
 make lint COMPONENT=core CONFIG=rv32i
 ```
 
@@ -154,6 +182,7 @@ Registers must be initialized by software before the interpreter reads them.
 | `integer` | Seeded RV32I register/immediate arithmetic, shifts and comparisons; x0; dependent/overwritten destinations; branches, loops, JAL/JALR and skipped poison stores. |
 | `prediction` | Bimodal loop learning and exit recovery, changing JALR targets, compressed branch loops, skipped wrong-path instructions and cold lookup after configured FENCE.I. Baseline modes run the same architectural program. |
 | `memory` | Signed/unsigned byte/halfword/word loads, byte-lane stores, load consumers, store-data dependencies, branch operands, FENCE and configured FENCE.I. |
+| `load_bypass` | Response-to-consumer cycle measurements at fixed one/five-cycle latency and delayed grants; load-to-ALU/branch/JALR/CSR/store address/store data, subword extension, both sources, youngest writer and x0; faulting producer cancellation and an older load completing before a younger illegal instruction. Writes `load-bypass-timing.json` with the actual configuration and observed transfer cycles. |
 | `traps` | Misaligned data/branch targets, illegal instruction/CSR, disabled M and RV32E register restrictions, ECALL, EBREAK with zero `mtval`, and explicit load/store error responses. |
 | `precise` | A WB CSR fault prevents a younger store from issuing before recovery; instruction bus errors preserve fault PC/value and resume through MRET. |
 | `pmp` | Disabled CSR reads/writes, or enabled TOR permissions and MPRV/MPP-denied loads/stores without external requests. |

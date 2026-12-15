@@ -59,6 +59,8 @@ module uqu_wb_pipeline_tb #(
     output wire [4:0] exception_cause_o,
     output wire [31:0] exception_tval_o,
     output wire [31:0] exception_pc_o,
+    output wire registered_result_valid_o,
+    output wire [31:0] registered_result_o,
     output wire result_valid_o,
     output wire [31:0] result_o,
     output wire we0_o,
@@ -175,7 +177,7 @@ module uqu_wb_pipeline_tb #(
         .DEBUG(DEBUG)
     ) u_wb (
         .lsu_i(1'b0), .lsu_res_valid_i(1'b0), .lsu_res_registered_i(1'b0), .lsu_res_data_i(32'd0),
-        .lsu_res_forward_data_i(32'd0),
+        .lsu_res_forward_data_i(32'd0), .lsu_res_load_data_i(32'd0),
         .lsu_res_exception_valid_i(1'b0), .lsu_res_exception_cause_i(5'd0), .lsu_res_exception_tval_i(32'd0), .lsu_res_ready_o(),
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .valid_i(memwb_valid_q), .ready_o(wb_ready_o), .valid_o(wb_valid_o), .ready_i(commit_ready_i),
@@ -237,6 +239,7 @@ module uqu_wb_pipeline_tb #(
         .exception_cause_o(exception_cause_o),
         .exception_tval_o(exception_tval_o),
         .exception_pc_o(exception_pc_o),
+        .registered_result_o(registered_result_o), .registered_result_valid_o(registered_result_valid_o),
         .result_valid_o(result_valid_o),
         .result_o(result_o),
         .we0_o(we0_o),

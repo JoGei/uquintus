@@ -161,7 +161,8 @@ module uqu_mem_pipeline_tb #(
         end
     end
 
-    uqu_stage_mem u_mem (
+    // This standalone parent may stall out_ready_i after a request is granted.
+    uqu_stage_mem #(.MUA_LSU_RESPONSE_BUFFER(1)) u_mem (
         .mul_row_b_i(64'd0), .mul_phase2_i(1'b0), .mul_high_i(1'b0), .mul_accumulate_i(1'b0), .mul_addend_i(32'd0), .mul_addend_ready_i(1'b1),
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .valid_i(exmem_valid_q), .ready_o(mem_ready), .valid_o(mem_valid), .ready_i(memwb_ready),
@@ -179,7 +180,7 @@ module uqu_mem_pipeline_tb #(
         .exception_tval_i(exmem_exception_tval_q),
         .lsu_res_flush_i(1'b0), .lsu_res_ready_i(memwb_valid_q && memwb_lsu_q && out_ready_i),
         .lsu_res_valid_o(res_valid), .lsu_res_registered_o(), .lsu_res_data_o(res_data),
-        .lsu_res_forward_data_o(),
+        .lsu_res_forward_data_o(), .lsu_res_load_data_o(),
         .lsu_res_exception_valid_o(res_error), .lsu_res_exception_cause_o(res_cause), .lsu_res_exception_tval_o(res_tval),
         .request_permit_i(request_permit_i && (!memwb_valid_q || (out_valid_o && !out_exception_valid_o))), .lsu_busy_o(lsu_busy_o),
         .pmp_valid_o(pmp_valid), .pmp_addr_o(pmp_addr), .pmp_size_o(pmp_size),

@@ -4,6 +4,7 @@ test_module: test_uqu_stage_mem
 parameters:
   - ISA_M
   - MUA_MUL
+  - MUA_LSU_RESPONSE_BUFFER
 tests:
   - split
   - directed

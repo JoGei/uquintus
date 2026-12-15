@@ -45,6 +45,8 @@ module uqu_stage_de #(
     input  wire [31:0]                    rs2_i,
     input  wire [2:0]                     rs_ready_i,
     input  wire [2:0]                     rs_ex_guaranteed_i,
+    // Permission to wait in EX for a pending load; no next-cycle guarantee.
+    input  wire [2:0]                     rs_ex_deferred_i,
     output wire [4:0]                     rs0_addr_o,
     output wire [4:0]                     rs1_addr_o,
     output wire [4:0]                     rs2_addr_o,
@@ -155,7 +157,8 @@ module uqu_stage_de #(
     wire [2:0] native_need_now = ((dec_branch != `UQU_BR_NONE) ||
                                 (dec_wb_kind == `UQU_WB_CSR)) ? dec_rs_used : 3'd0;
     wire now_ready = ((rs_ready_i & rs_need_now_o) == rs_need_now_o);
-    wire ex_ready = (((rs_ready_i | rs_ex_guaranteed_i) & rs_ex_used_o) == rs_ex_used_o);
+    wire ex_ready = (((rs_ready_i | rs_ex_guaranteed_i | rs_ex_deferred_i) &
+                      rs_ex_used_o) == rs_ex_used_o);
     wire branch_taken, unused_branch_illegal, branch_misaligned;
     wire [31:0] branch_target, branch_next_pc, branch_link;
     wire branch_fault = native_live && (dec_branch != `UQU_BR_NONE) && now_ready && branch_misaligned;

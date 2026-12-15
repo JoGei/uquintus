@@ -200,7 +200,9 @@ in the [RTL style guide](uqu_spec.style.md#3-identifiers-and-symbols).
 | `MUA_FORWARD_EX_TO_DE` | `0`: disable same-cycle EX-result forwarding to DE; `1`: enable it when the producer result is available; inactive when `MUA_FORWARDING = 0`. | `1` |
 | `MUA_FORWARD_MEM_TO_DE` | `0`: disable MEM-result forwarding to DE; `1`: enable it when the producer result is available; inactive when `MUA_FORWARDING = 0`. | `1` |
 | `MUA_FORWARD_MEM_TO_EX` | `0`: disable MEM-result forwarding to EX; `1`: enable it when the producer result is available; inactive when `MUA_FORWARDING = 0`. | `1` |
-| `MUA_FORWARD_WB_TO_EX` | `0`: disable WB-result forwarding to EX; `1`: enable it when the producer result is available; inactive when `MUA_FORWARDING = 0`. | `1` |
+| `MUA_FORWARD_WB_TO_EX` | `0`: disable WB-result forwarding to EX; `1`: forward any qualified WB result, including live or buffered loads, and permit native EX consumers to wait for pending loads; inactive when `MUA_FORWARDING = 0`. | `1` |
+| `MUA_FORWARD_WB_TO_DE` | Forward any qualified WB destination result to DE, including successful live or buffered load responses; requires `MUA_FORWARDING`. | `1` |
+| `MUA_LSU_RESPONSE_BUFFER` | `0`: omit fallback LSU response storage and require immediate consumption/discard; `1`: retain response data/error/valid if the parent stalls. Independent of operand forwarding. | `0` |
 | `MUA_DE_OPERAND_RETENTION` | `uqu_hazard` option: `0`: continuously resolve DE sources; `1`: retain correctly resolved DE operands while their instruction waits. | `0` |
 | `MUA_C_IMPL` | `decompress`: expand into base instructions, then use the main decoder; `decode_compressed`: directly decode compressed instructions in parallel with the main decoder. Inactive when `ISA_C = 0`. | `decompress` |
 | `MUA_C_DECOMPRESS_STAGE` | `if`: expansion before IF/DE; `de`: expansion after IF/DE and before the main decoder. Inactive when `ISA_C = 0` or `MUA_C_IMPL = decode_compressed`. | `if` |
@@ -1065,14 +1067,43 @@ The core-owned PMP supplies denial before first request presentation.
 There is one accepted outstanding transaction. A successful response consumed
 by WB may overlap the next request/grant. A fault response shall suppress a
 younger request immediately. External response backpressure is not supported:
-if WB cannot consume a response, LSU storage captures its selected result and
+with `MUA_LSU_RESPONSE_BUFFER=1`, LSU captures an unconsumed selected result and
 status once and holds them until consumption. `res_registered_o` distinguishes
 this buffered response from the live external response. `res_forward_data_o`
-separately exposes the existing result register without validity/error masking;
-WB forwarding shall select this registered candidate, never live response data.
-Availability and fault checks still control whether it may be consumed. This
-separation adds no storage or latency. Stores return zero
-data and still require completion acknowledgement. No timeout/retry is added.
+exposes the retained result without validity/error masking for the dedicated
+registered late-MAC-C route. The separate `res_load_data_o` candidate
+selects buffered data when present, otherwise the live byte-selected/extended
+load result. Availability, ownership and fault checks qualify consumption.
+Stores return zero architectural data and still require acknowledgement.
+No timeout/retry is added.
+
+With default `MUA_LSU_RESPONSE_BUFFER=0`, generate-time specialization omits the
+response data, error and valid registers, including their capture logic. The
+parent must consume every live response or drain it as canceled; it cannot
+backpressure the unbuffered response. Request/pending, operation/address and
+cancellation metadata remain. `res_registered_o` stays false and the registered
+candidate is tied off; live data is never relabeled as registered.
+
+The integrated core meets this contract because first request presentation
+requires WB capacity, grant transfers ownership to WB, the response cannot
+arrive in the grant cycle, and ordinary load/store WB commitment is always
+enabled. Fences are distinct tokens. Interrupts and recovery wait for the older
+memory owner, rather than blocking its completion. A parent that can stop WB
+commitment must explicitly select `MUA_LSU_RESPONSE_BUFFER=1`. Buffering is
+independent of live operand forwarding and does not change successful direct
+response-to-GPR commitment.
+
+The current XIF integration does not invalidate this acceptance contract. MEM
+starts a data request only when its WB slot can be reserved; an older XIF owner
+must complete before a younger load can issue. Once the load owns WB, a younger
+XIF result cannot consume the GPR write port: `xif_result_ready_o` requires a
+live XIF WB owner, whereas `lsu_res_ready_o` requires the LSU owner. The
+coprocessor retains its unaccepted result under the XIF valid/ready contract.
+A future integration with independently arbitrated writeback or retirement
+backpressure after data-request acceptance must retain response capacity or
+provide another complete immediate-consumption guarantee. Native DMEM cannot
+hold a response using a ready signal. The optional buffer preserves error and
+validity as well as data; it is not an extra fixed pipeline stage.
 
 `flush_i` cancels the MEM-side request owner, without revoking an older accepted
 WB transaction. A presented canceled request shall finish grant/response and
@@ -1134,11 +1165,18 @@ responses report load/store access-fault with the original address and WB PC,
 without normal write or retirement. `lsu_res_ready_o` depends on WB ownership
 and retirement authorization, independently of response validity/data.
 
-Raw external load data shall not feed DE/EX operand forwarding. WB advertises
-memory `result_valid_o` only when `lsu_res_registered_i` indicates a buffered
-response. If the raw response retires immediately, consumers wait until the
-written value is visible from the GPR file on the following cycle. The response
-may therefore retire without being advertised as a combinational bypass.
+The generic `result_o`/`result_valid_o` channel selects the qualified WB
+destination result from the MEM/WB payload, CSR/XIF selection, or the selected
+live-or-buffered LSU response. WB-to-DE and WB-to-EX apply their destination
+route switches to this common interface; producer-specific forwarding switches
+are not needed. Load results require successful retirement of the owning load,
+including destination, cancellation and fault checks. With both ordinary WB
+routes disabled, live responses may still retire directly into GPRs; consumers
+use another enabled source or wait for register-file visibility.
+
+The separate `registered_result_o`/`registered_result_valid_o` view preserves the
+previous registered-load qualification for the dedicated late-MAC-C route.
+It must never relabel a live external response as registered.
 
 `kind_i[2:0]` selects ordinary result/token (`0`), native CSR (`1`), MRET (`2`),
 XIF (`3`), DRET (`4`), or EBREAK (`5`). Disabled XIF/DRET classes are illegal. A live token may wait in
@@ -1171,11 +1209,13 @@ read data, including live `mip`, shall not enter the core's speculative operand
 datapath merely because forwarding readiness is separately blocked.
 
 `result_o` shall carry unmasked candidate forwarding data, independently of
-`result_valid_o`. For loads, it shall use `lsu_res_forward_data_i`, the LSU's
-registered candidate; architectural writeback may separately use the live
-`lsu_res_data_i` on successful response retirement. No unregistered load bypass
-is introduced. Readiness, faults and commitment shall qualify consumption and
-effects rather than zeroing this forwarding word.
+`result_valid_o`. For loads, it shall use `lsu_res_load_data_i`, the LSU's selected
+live-or-buffered candidate; architectural writeback uses `lsu_res_data_i` on
+successful response retirement. The separate `registered_result_o` uses
+`lsu_res_forward_data_i`, the LSU's registered candidate, for the dedicated late
+MAC-C route. Readiness, faults and commitment qualify consumption and effects
+rather than zeroing either candidate word. Keeping the registered view separate
+prevents that dedicated route from selecting an external response.
 
 Existing exceptions take priority over malformed normalized controls and CSR
 access failures. The live `exception_valid_o` report and its PC/cause/tval shall
@@ -1449,7 +1489,7 @@ an operand needed in DE shall wait for that same writer to reach an enabled
 forwarding source with an available result. If EX-to-DE is disabled, the
 consumer may obtain the value when the writer reaches MEM, provided MEM-to-DE
 is enabled. If that path is also disabled or the result is unavailable there,
-DE shall stall until the writer reaches WB and the existing WB-to-DE path
+DE shall stall until the writer reaches WB and enabled WB-to-DE forwarding
 can supply the value, or until the value can be read correctly from storage.
 An enabled path shall never bypass the youngest-writer availability rule by
 selecting a stale value from a different, older writer in another stage.
@@ -1493,8 +1533,13 @@ currently in WB to dependent operands consumed in EX. It shall default to `1`
 and shall be inactive when `MUA_FORWARDING = 0`, regardless of its individual
 setting. Every hardware YAML configuration shall explicitly set it, including
 when inactive. A disabled path shall be excluded at elaboration or eliminated
-by synthesis. Its setting shall be independent of MEM-to-EX and both DE-path
-controls; it shall not disable the existing WB-to-DE path.
+by synthesis. Its setting shall be independent of MEM-to-EX and all DE-path
+controls; it shall not disable the independent WB-to-DE path.
+
+`MUA_FORWARD_WB_TO_DE` shall independently control WB results supplying DE.
+It defaults to `1`, requires `MUA_FORWARDING=1`, and shall be explicit in every
+hardware YAML. Both WB route switches apply to the same qualified result,
+regardless of its producer or whether LSU response storage is present.
 
 WB-to-EX shall use the correct available destination value and preserve the
 youngest-writer and result-validity rules above. Hazard checks shall include
@@ -1516,8 +1561,8 @@ value, which shall not be used for the EX computation.
 A matching, valid result for the live XIF instruction in WB shall be eligible
 for forwarding before the register-file write, once that instruction has
 received commit permission and the existing validity/fault checks permit use.
-WB-to-DE shall be available under `MUA_FORWARDING`; WB-to-EX shall additionally
-require `MUA_FORWARD_WB_TO_EX`. Forwarding shall select the result belonging
+WB-to-DE shall require `MUA_FORWARDING && MUA_FORWARD_WB_TO_DE`; WB-to-EX
+shall require `MUA_FORWARDING && MUA_FORWARD_WB_TO_EX`. Forwarding shall select the result belonging
 to the WB instruction's identifier and its declared, enabled destination.
 It shall not require waiting for register-file write visibility or adding an
 extra result-register cycle solely for this bypass.
@@ -1550,28 +1595,27 @@ into MEM. This shall preserve the existing request-permission, precise-fault,
 and stable OBI payload rules. With forwarding disabled, ordinary dependency
 stalls shall supply the same correct value through register-file reads.
 
-A native load shall become available for register-operand forwarding only
-after its successful response data and completion status have been captured
-in core registers. A successful raw response may write the GPR file at its
-retirement edge; that write is distinct from forwarding. No direct combinational bypass from the external OBI
-response into dependent operand data or readiness shall be required or
-permitted. A failed response shall follow the precise exception path and
-shall not produce a forwardable load result.
+A native load becomes eligible for generic WB forwarding when its successful
+selected/sign-extended response is available, whether live or buffered. WB
+ownership, validity, the pending primary destination and successful retirement
+authorize it; x0, stores, canceled responses and faults cannot supply load data.
+The youngest older matching writer still wins, even if a different older writer
+has a ready response. The dedicated late MAC-C route retains its
+registered-primary-result contract; a C value already captured through a ready
+DE operand remains valid. Disabled WB routes must remove the corresponding
+result-data path, rather than only deasserting readiness.
 
-The forwarded destination value shall include the required byte selection and
-sign or zero extension. It may be derived from retained response data or a
-registered destination value, but shall not depend on the current external
-response inputs. Only an enabled path from the stage owning the valid load
-result may supply a consumer. Response capture shall remain independent of
-pipeline advancement under [interfaces, Section 1](uqu_spec.interfaces.md#1-external-instruction-and-data-memories); this decision shall not require an
-additional load-result pipeline stage.
-
-For example, if a successful response is captured at the edge ending cycle
-R, the loaded value may first be forwarded during cycle R+1, subject to the
-enabled path and pipeline readiness. A dependent instruction shall wait until
-its actual operand-use point can receive that value. Grant or response delays,
-disabled paths, and other backpressure may extend this wait; no fixed
-load-use stall count shall be assumed.
+With a WB route enabled, the corresponding consumer may consume a successful
+load response during response cycle R. Without a usable forwarding path, its
+GPR write becomes visible in cycle R+1. No fixed load-use stall count follows:
+grants, response latency, pipeline capacity and the consumer's use point determine
+the schedule. Architectural load commitment is independent of operand forwarding
+and remains available with `MUA_FORWARDING=0`.
+`MUA_LSU_RESPONSE_BUFFER` independently controls fallback response storage as
+specified in Section 3.8. Both settings support a live response reaching WB;
+the default-zero setting omits the buffer and requires immediate consumption
+or cancellation. Selecting one retains fallback capacity without a mandatory
+response cycle. Generic WB forwarding does not itself select storage.
 
 Once a consumer has captured operands for execution or consumed them in a
 completed computation, backpressure shall preserve the required operands or
@@ -1595,31 +1639,30 @@ operand/result validity under the existing priority rules. The rule shall
 apply to native operands and preserve the already agreed XIF stable-operand
 and one-time-issue contracts.
 
-Normal admission of a native instruction from DE into EX shall require every
-actually used EX operand to be correctly captured or guaranteed available
-through an enabled forwarding path when it enters EX. If either condition
-cannot be established for a required operand, the instruction shall remain
-in DE. The core shall not admit it into EX merely to wait there for an
-operand whose availability is unknown. EX slot readiness and the existing
-control/serialization conditions shall also be required.
+Normal native DE-to-EX admission requires each actually used EX operand to be
+correctly captured or guaranteed through an enabled path on EX entry. An
+available EX producer advancing to MEM can satisfy this through MEM-to-EX,
+allowing adjacent ALU operations without EX-to-DE forwarding. Guarantees
+require actual producer movement and qualified results; an outstanding load
+with unknown response latency never provides a next-cycle guarantee.
 
-An available producer result in EX may satisfy this rule through an enabled
-MEM-to-EX path when the producer advances to MEM as the consumer enters EX.
-This shall preserve adjacent dependent ALU execution without an extra
-dependency stall, including when EX-to-DE forwarding is disabled. The
-guarantee shall account for actual producer movement, enabled routes, result
-validity, and the retention rules above; enabling all paths alone shall not
-establish result readiness.
+The live WB-to-EX load option adds an explicit, separate permission to wait in
+EX for an older load's primary destination. `de_rs_ex_deferred_o` describes this
+permission; it is not current readiness or an EX-entry guarantee. A native EX
+consumer may enter the available EX slot with that source uncaptured, then hold
+until the matching successful WB response arrives. A load already in WB may
+provide this deferred permission only while it is not advancing: a consumer
+still in DE cannot enter EX after the response owner has departed without
+capturing the value. Older stages and accepted memory transactions continue progressing. EX must not issue its functional unit
+or advance until all used operands are ready, and a response resolved while EX
+is held is captured in the existing parent-owned operand register. Faulting
+older loads flush the consumer instead of making stale data usable.
 
-A load still awaiting its successful registered response, or an offload with
-an unavailable result, shall not satisfy the guarantee. A dependent native
-consumer shall remain in DE until its required value can be supplied under
-this rule. Older stages, execution units, and accepted-response handling shall
-continue making progress under their existing contracts. Operands consumed
-in DE, including branch and XIF sources, shall still require availability at
-their DE use point rather than rely on a later EX bypass. Faulting instructions
-shall follow the separate exception-containment and fault-metadata progress
-rules rather than wait for ordinary computation operands.
+DE-consumed operands, including branch/JALR, register CSR and XIF operands,
+continue requiring current readiness. The explicit deferred permission does not
+apply to the special late MAC-C source or to an unavailable XIF result. Faulting
+instructions retain the separate exception-progress rules. EX capacity and
+central control/serialization qualify all admissions.
 
 Detailed placement/routing of retained load results and physical operand/result
 storage remain implementation details. Floating-point and custom memory operand
@@ -1639,6 +1682,7 @@ inputs; DE shall not independently match individual EX/MEM/WB producers.
 | `rs0_i[31:0]`, `rs1_i[31:0]`, `rs2_i[31:0]` | Resolved values for the first, second and third source slots. A value is usable in DE only when its corresponding `rs_ready_i` bit is set. |
 | `rs_ready_i[2:0]` | Bit n indicates that source slot n contains the correct value now, from storage, an enabled forwarding path, or a correctly retained operand. |
 | `rs_ex_guaranteed_i[2:0]` | Bit n indicates that the correct value for source slot n is guaranteed through an enabled EX bypass when this instruction enters EX. This does not validate the current `rsN_i` value. |
+| `rs_ex_deferred_i[2:0]` | Bit n permits an EX-consumed source to wait in EX for an older load under the live WB-to-EX option. It promises neither current readiness nor a next-cycle result. |
 
 Slot numbers are zero-based interface positions: native architectural rs1,
 rs2 and rs3 use slots 0, 1 and 2 respectively. The third slot shall retain the
@@ -1650,8 +1694,9 @@ For each actually used source, DE shall apply its operand-use point:
   or XIF source delivery, shall require its `rs_ready_i` bit. An EX guarantee
   alone shall not permit that DE action.
 - A native source consumed in EX, including integer store data, shall require
-  either its `rs_ready_i` bit or its `rs_ex_guaranteed_i` bit before DE-to-EX
-  transfer. Unused sources shall not block transfer.
+  its `rs_ready_i`, `rs_ex_guaranteed_i`, or explicit `rs_ex_deferred_i` permission
+  before DE-to-EX transfer. Deferred operands block execution until actually
+  ready. Unused sources shall not block transfer.
 
 The masks express operand availability only. EX capacity, serialization and
 central event arbitration shall still qualify transfer and any redirect or
@@ -1710,7 +1755,7 @@ One hazard-unit instance shall serve the following stage responsibilities:
 
 | Stage | Hazard/forwarding responsibility |
 | --- | --- |
-| DE | Resolve used GPR sources from storage and enabled EX/MEM/WB forwarding, optionally retain resolved values, and provide the current-readiness and EX-guarantee masks. DE-consumed branch/JALR/XIF sources shall require current readiness. |
+| DE | Resolve used GPR sources from storage and enabled EX/MEM/WB forwarding, optionally retain resolved values, and provide current-readiness, EX-guarantee and explicit load-deferred masks. DE-consumed branch/JALR/XIF sources shall require current readiness. |
 | EX | Resolve used execution sources from correctly captured operands or enabled MEM/WB forwarding; supply operand values and readiness for first execution acceptance. Cover ALU, MUL/DIV and FPU sources, including a configured third source, and integer store data independently of the address ALU's immediate operand. |
 | MEM | Supply producer metadata/results to the hazard unit. No late register-operand forwarding into MEM shall be introduced; the effective address and store data shall already be resolved and retained before EX-to-MEM transfer. |
 | WB | Supply pending destination, forwardable result and writeback information. Retirement, GPR/CSR updates and commit/result protocol handling shall remain WB/core responsibilities. |
@@ -1738,21 +1783,22 @@ and captured operand validity with DE/EX. If admission relied on an EX
 guarantee, the hazard unit shall resolve that source through the promised
 enabled path before execution consumes it. Correctly captured operands may
 be used directly. If an operand is unavailable, execution shall not accept
-stale data; normal DE admission must already have established the guarantee
-instead of intentionally moving an unknown operand wait into EX.
+stale data. An explicitly deferred load source may wait in EX under the optional
+live WB-to-EX policy, preserving source identity and allowing older memory work
+to finish. This permission never turns an unavailable source into ready data.
 
 Core integration shall use captured EX operand words directly from the
 parent-owned operand registers, independently of slot/reset and producer
 readiness qualification. These unqualified candidate words shall authorize no
 execution without the existing slot, operand-readiness and fault checks.
 When the forwarding configuration cannot supply an EX-entry guarantee, every
-used operand must be captured at DE transfer and the core shall omit the later
-EX bypass muxes. With forwarding enabled, deferred operands are possible only
-if `(!MUA_FORWARD_EX_TO_DE && MUA_FORWARD_MEM_TO_EX)` or
-`(!MUA_FORWARD_MEM_TO_DE && (MUA_FORWARD_MEM_TO_EX || MUA_FORWARD_WB_TO_EX))`.
-Other configurations retain the hazard unit's resolver for uncaptured sources
-and capture a resolved value if EX is held. No new configuration parameter,
-register bank, admission delay or disabled-path override is introduced.
+used operand must be captured at DE transfer, unless live-load EX waiting is
+enabled. The core retains EX bypass muxes when forwarding is enabled and either
+`(!MUA_FORWARD_EX_TO_DE && MUA_FORWARD_MEM_TO_EX)`,
+`(!MUA_FORWARD_MEM_TO_DE && (MUA_FORWARD_MEM_TO_EX || MUA_FORWARD_WB_TO_EX))`, or
+`MUA_FORWARD_WB_TO_EX` holds. Otherwise it omits
+the late EX muxes. A resolved source is captured if EX is held; no extra operand
+register bank or disabled-route override is introduced.
 
 The hazard unit shall supply source values, bypass selections as needed,
 per-source readiness and dependency-blocking information. The core shall
@@ -1852,6 +1898,7 @@ Each descriptor shall contain the following independent information:
 | Result available | 1 | The primary destination's actual architectural result is available now, rather than an intermediate execution value. |
 | Result forwardable | 1 | Instruction-specific success, permission and commitment conditions permit forwarding the primary result. Forwarding still requires availability and an enabled route. |
 | Result data | 32 | Unmasked candidate value; architectural and usable only when both result qualifications hold. |
+| Load identity | 1 | Native load producer, supplied independently as `ex_load_i`, `mem_load_i`, or `wb_load_i`; permits optional EX waiting without implying result availability. |
 | Stage advance | 1 | The instruction actually transfers out of its current slot on this edge. EX/MEM advances move the producer to the next stage; WB advances remove the instruction. |
 
 An invalid slot shall not participate in matching. Pending destination enables
@@ -1872,10 +1919,15 @@ remains live.
 
 For example, an outstanding `lw x3, 0(x1)` in MEM shall report a valid slot
 and pending primary destination x3, but no available/forwardable load result.
-Its effective address shall not qualify as result data. After a successful
-response is registered, the normalized descriptor may advertise the selected
-and extended load value under the existing load-forwarding rule. A failed
-response shall produce no forwardable result. Similarly, the core shall
+Its effective address shall not qualify as result data. When a successful
+response becomes available, the ordinary `wb_result_i` candidate and its
+available/forwardable qualifiers advertise the selected and extended load value,
+including in its live response cycle. The separate
+`wb_registered_result_i`/`wb_registered_result_available_i`/
+`wb_registered_result_forwardable_i` view preserves the late-MAC-C contract. The `ex_load_i`, `mem_load_i`, and `wb_load_i`
+producer identity flags permit explicit load-deferred admission without
+misclassifying an address as result data. A failed response supplies no usable
+result on either view. Similarly, the core shall
 withhold CSR and XIF result qualifications until their documented WB
 conditions hold.
 
@@ -1905,7 +1957,7 @@ inputs shall use the following flattened plain-Verilog bindings:
 | `de_rs0_addr_i`, `de_rs1_addr_i`, `de_rs2_addr_i` | 5 | Architectural addresses of the DE source slots. |
 | `de_rs0_i`, `de_rs1_i`, `de_rs2_i` | 32 | GPR read values for those slots, before hazard-unit forwarding/optional retention selection. |
 | `de_rs_used_i` | 3 | Bit n identifies a source actually used by the DE instruction. |
-| `de_rs_need_now_i` | 3 | Subset of the used-source mask identifying sources consumed in DE; other used native sources may rely on an EX guarantee. |
+| `de_rs_need_now_i` | 3 | Subset of the used-source mask identifying sources consumed in DE; other used native sources may rely on an EX guarantee or explicit load-deferred permission. |
 | `ex_valid_i` | 1 | The DE/EX instruction is valid; it is also the instruction described by the EX producer descriptor. |
 | `ex_rs0_addr_i`, `ex_rs1_addr_i`, `ex_rs2_addr_i` | 5 | Architectural addresses retained with the EX consumer. |
 | `ex_rs0_i`, `ex_rs1_i`, `ex_rs2_i` | 32 | Source values carried with DE/EX. A value is already resolved only when its captured-valid bit is set. |
@@ -1919,6 +1971,7 @@ The source values and per-source availability outputs shall be:
 | `de_rs0_o`, `de_rs1_o`, `de_rs2_o` | 32 | Resolved DE source values, connected to the corresponding DE operand inputs in Section 4.1. |
 | `de_rs_ready_o` | 3 | Current readiness, connected to DE's `rs_ready_i`. |
 | `de_rs_ex_guaranteed_o` | 3 | EX-entry guarantees, connected to DE's `rs_ex_guaranteed_i`. |
+| `de_rs_ex_deferred_o` | 3 | Explicit permission to wait in EX for a matching older load, connected to DE's `rs_ex_deferred_i`; never asserts current readiness. |
 | `ex_rs0_o`, `ex_rs1_o`, `ex_rs2_o` | 32 | Resolved EX source values for execution and store-data operand selection. |
 | `ex_rs_ready_o` | 3 | Current readiness for EX consumption. |
 
@@ -1980,18 +2033,23 @@ illegal-register cases and native faults into their appropriate exception/contro
 EX guarantees are emitted only when a used source is not currently ready and
 is not needed in DE. An EX producer must advance to MEM with a qualified result
 and MEM-to-EX enabled. A MEM producer may stay in MEM with MEM-to-EX enabled,
-or advance to WB with WB-to-EX enabled. WB already supplies current operands
-through the master-controlled WB-to-DE path; `wb_advance_i` is retained for
-descriptor uniformity without additional guarantee logic. No guarantee
+or advance to WB with WB-to-EX enabled. WB supplies current operands only through enabled WB-to-DE forwarding;
+it does not add a next-cycle guarantee when that route is disabled.
+`wb_advance_i` prevents load-deferred admission after the producer leaves WB. No guarantee
 establishes current operand validity or replaces downstream capacity checks.
+`de_rs_ex_deferred_o` separately permits waiting in EX for a matching primary
+load when its live WB-to-EX route is enabled. It excludes DE-needed operands
+and late MAC C, preserves youngest-writer priority and asserts no readiness.
 
-The component regression checks all sixteen combinations of the four
+The component regression supports sweeps over all 32 combinations of the five
 independent forwarding-path controls in both retention modes, plus the master
-disabled and RV32E/Zfinx/two-/three-source paired-XIF profiles. The initial
-forty-profile sweep passes all 160 directed, guarantee, lifecycle and
-randomized suites. The independent model evaluates ordered producer
-transactions and predicted movement; tests include both sides of retention
-clock edges and the promised producer-to-EX-consumer transitions.
+disabled and RV32E/Zfinx/two-/three-source paired-XIF profiles. The historical
+four-path, forty-profile sweep passed 160 directed, guarantee, lifecycle and
+randomized suites before the independent WB-to-DE selector was introduced;
+that result does not qualify the expanded configuration space. The independent
+model evaluates ordered producer transactions and predicted movement; tests
+include both sides of retention clock edges and the promised
+producer-to-EX-consumer transitions.
 
 Yosys optimization retains no storage in continuous mode, 66 bits with two
 retained sources or 99 bits with three. No latches are inferred. These counts
@@ -2297,8 +2355,7 @@ A conditional branch shall resolve in decode once its operands are available
 and pipeline control permits it. Hazard handling shall stall decode when a
 required operand is unavailable, including when forwarding is disabled.
 EX-to-DE and MEM-to-DE forwarding shall follow their independent path controls
-in [architecture, Section 4](uqu_spec.arch.md#4-configurable-operand-forwarding); WB-to-DE shall remain available when the forwarding master
-switch is enabled. Disabling an earlier path shall make the branch wait for
+in [architecture, Section 4](uqu_spec.arch.md#4-configurable-operand-forwarding); WB-to-DE requires both `MUA_FORWARDING` and `MUA_FORWARD_WB_TO_DE`. Disabling an earlier path shall make the branch wait for
 the required producer value at a later enabled source.
 
 `JAL` and `JALR` shall also resolve in decode. `JAL` uses a PC-relative target;
@@ -4190,15 +4247,15 @@ later decisions determine the active contract.
 | D-211 | Make CY and IR the only writable bits in `mcountinhibit` and, when present, `mcounteren`; hardwire every other bit to zero and ignore otherwise permitted writes. | Match the cycle/retirement-only counter profile without storing unused inhibit or permission controls. | Agreed |
 | D-212 | Map read-only `hpmcounter3` through `hpmcounter31` and their RV32 high halves in every configuration; return zero for M-mode reads, trap U-mode reads through hardwired-zero HPM permissions, and trap accesses requesting writes. | Provide counter aliases consistent with the constant-zero machine HPM counters and the agreed lower-privilege access controls. | Agreed |
 | D-217 | Support any integer `MUA_IF_BUFFER_WORDS` capacity of at least two, including non-power-of-two values, in all configurations; retain the default of two word slots and two outstanding fetch requests, and reject invalid capacities during configuration validation. | Keep fetch storage configurable while guaranteeing space for instruction assembly across two fetch words. | Agreed |
-| D-219 | Add independent boolean `MUA_FORWARD_EX_TO_DE` and `MUA_FORWARD_MEM_TO_DE` controls under the `MUA_FORWARDING` master switch; when an operand is needed in DE, use an enabled available result from its youngest older writer or stall until that writer reaches a later enabled source, retaining WB-to-DE forwarding. | Make the EX-to-DE timing path optional while supporting MEM-to-DE bypass and correct stall-based fallback without using stale older values. | Agreed; defaults defined by D-226; registered load-result rule defined by D-223 |
-| D-220 | Add independent boolean `MUA_FORWARD_MEM_TO_EX`, defaulting to one and subordinate to `MUA_FORWARDING`; forward available MEM results to EX consumers or use another valid operand route or dependency stalls when the path is disabled. | Support adjacent dependent native ALU operations without requiring the combinational EX-to-DE path, while allowing experiments with MEM-to-EX bypass disabled. | Agreed; registered load-result rule defined by D-223; stall retention defined by D-224 |
+| D-219 | Add independent boolean `MUA_FORWARD_EX_TO_DE` and `MUA_FORWARD_MEM_TO_DE` controls under the `MUA_FORWARDING` master switch; when an operand is needed in DE, use an enabled available result from its youngest older writer or stall until that writer reaches a later enabled source, retaining WB-to-DE forwarding. | Make the EX-to-DE timing path optional while supporting MEM-to-DE bypass and correct stall-based fallback without using stale older values. | Agreed; defaults defined by D-226; baseline load-result rule D-223 extended by D-318 |
+| D-220 | Add independent boolean `MUA_FORWARD_MEM_TO_EX`, defaulting to one and subordinate to `MUA_FORWARDING`; forward available MEM results to EX consumers or use another valid operand route or dependency stalls when the path is disabled. | Support adjacent dependent native ALU operations without requiring the combinational EX-to-DE path, while allowing experiments with MEM-to-EX bypass disabled. | Agreed; baseline load-result rule D-223 extended by D-318; stall retention defined by D-224 |
 | D-221 | Add independent boolean `MUA_FORWARD_WB_TO_EX`, defaulting to one and subordinate to `MUA_FORWARDING`; forward available WB results to EX consumers with the existing youngest-writer and validity checks, or use another valid route or dependency stalls when disabled. | Supply operands whose producers have advanced beyond MEM without requiring earlier DE forwarding, while retaining independent path configuration. | Agreed; stall retention defined by D-224 |
 | D-222 | Resolve native integer store data through the configured operand forwarding/hazard logic in EX and retain it with the effective address before transfer to MEM; require no late store-data forwarding or register-dependency wait in MEM. | Keep register dependency resolution out of the MEM-stage LSU while preserving ordinary byte-lane and bus handling. | Agreed |
-| D-223 | Require successful native load responses to be captured in core registers before their data becomes forwardable; forward the correct selected/extended value through enabled paths, with no direct external-response bypass and no fixed load-use stall count. | Separate external response timing from dependent computation while preserving variable-latency memory and precise faults. | Implemented WB response completion, registered-only forwarding and GPR visibility; Sections 3.8–3.9 and 3.13 |
+| D-223 | Require successful native load responses to be captured in core registers before their data becomes forwardable; forward the correct selected/extended value through enabled paths, with no direct external-response bypass and no fixed load-use stall count. | Separate external response timing from dependent computation while preserving variable-latency memory and precise faults. | Historical registered-only policy superseded for ordinary WB-to-DE/EX by D-319; dedicated late-C retains this qualification |
 | D-224 | Retain correctly resolved operands needed by a stalled consumer, or its completed result, while older producers drain; allow necessary local capture without advancing or reissuing the held instruction, and invalidate retained validity on owning flush/reset. | Prevent a stalled consumer from losing a forwarded value when its producer leaves the forwarding stage. | DE source-retention requirement superseded by selectable policy D-275; executing-consumer/result retention and protocol stability remain required |
 | D-225 | Finalize nonfaulting branch/JAL/JALR resolution and any DE redirect only with the instruction's accepted DE-to-EX transfer, required operands ready, and central arbitration permitting it; wait while held and perform the action once. | Keep DE control flow simple without bookkeeping for an early redirect from a stalled branch. | Agreed; existing prediction, precise-fault, and XIF issue contracts preserved |
 | D-226 | Default both `MUA_FORWARD_EX_TO_DE` and `MUA_FORWARD_MEM_TO_DE` to one, retaining their independent disable controls and the `MUA_FORWARDING` master switch. | Enable all currently selectable operand-forwarding paths in the default configuration while preserving timing and stall experiments. | Agreed |
-| D-227 | Hold a native consumer in DE until every required EX operand is captured or guaranteed available through an enabled bypass on entry to EX; preserve back-to-back ALU forwarding and reject unknown pending-load/offload availability as a guarantee. | Keep unresolved operand waits out of EX without waiting unnecessarily for register writeback. | Agreed; DE-consumed operands and precise-fault handling retain their own readiness/progress rules |
+| D-227 | Hold a native consumer in DE until every required EX operand is captured or guaranteed available through an enabled bypass on entry to EX; preserve back-to-back ALU forwarding and reject unknown pending-load/offload availability as a guarantee. | Keep unresolved operand waits out of EX without waiting unnecessarily for register writeback. | Baseline retained; D-318 adds explicit optional load-deferred admission without a next-cycle guarantee; DE-consumed operands and precise faults retain their own rules |
 | D-235 | Make ratified Zfinx 1.0 the floating-point implementation goal through optional `ISA_ZFINX = 0` by default; support RV32I and RV32E, retain zero-reset FP CSRs with FS hardwired Off, and defer full F and its separate register file with `ISA_F = 0` required until implemented. | Provide hardware floating-point computation without another 32-by-32-bit register file while preserving the default RV32I milestone and minimal integer-register reset. | Agreed; blocking-EX integration defined by D-237; implemented under D-304; mapped timing remains open |
 | D-236 | Implement a third combinational integer read port whenever Zfinx or three-source XIF is enabled, sharing the port with instruction-specific selection of independent Zfinx `rs3` or custom old `rd`; cover all used sources with the common dependency and forwarding logic. | Read three operands together in DE and reuse the logic across native floating-point and custom instructions. | Agreed; no extra operand-collection cycle or new port-count parameter |
 | D-237 | Execute native Zfinx operations through an FPU attached to EX independently of XIF; hold EX until result/status are ready and MEM can accept them, allow older stages to drain, and commit destination and accrued exception flags at WB with no updates from discarded instructions. | Preserve the five-stage in-order model and reuse native arithmetic backpressure while leaving FPU implementation selection open. | Agreed; imported-IP language exception and FPU cancellation defined by D-238 and D-239; FPU latency policy defined by D-241; CVFPU / FPnew integrated under D-304; physical flow qualification remains open |
@@ -4220,7 +4277,7 @@ later decisions determine the active contract.
 | D-271 | Complete WB standard CV-X-IF commit/result and conditional paired-write support, plus debug-only CSR state, EBREAK/DRET and debug exception routing; retain parent-owned pipeline registers, issue tracking, privilege/Debug Mode and global control. | Complete optional WB functionality with one XIF permission bit, no result queue or proprietary coprocessor channels, and compact debug state. | Implemented; extends D-268 and D-270; exact bindings and tests in the WB component guide |
 | D-272 | Implement a stateless native decoder under DE, alongside DE-owned operand and branch/target logic; retain core-owned GPR storage, boundary registers and shared control. Separate static native recognition/register legality from XIF recognition and runtime permission checks. | Begin DE with a reusable combinational component and preserve existing stage/parent responsibilities and precise-exception handling. | Decoder, branch, DE and full-core integration implemented; Sections 3.11–3.13 and D-273/D-280/D-289/D-301 |
 | D-273 | Implement uqu_branch as a stateless DE component for comparisons, targets, links and alignment diagnostics; retain prediction/BTB in IF and transfer-qualified redirects and precise trap sequencing in DE/core. | Reuse native decoder controls while separating execution truth from frontend prediction and keeping branch arithmetic independent of EX. | Implemented; C-disabled/enabled component and decoder-fed tests, Section 6.1 |
-| D-274 | Supply DE with three resolved source values, a per-source current-readiness mask and a separate per-source EX-bypass guarantee mask; require current readiness for DE consumption and current readiness or a proven EX guarantee for native EX consumption. | Preserve adjacent dependent execution without requiring EX-to-DE forwarding, while distinguishing usable values from stale inputs and keeping hazard matching in the core parent. | Agreed; contract and dependent ADD/SUB example in Section 4.1; optional DE retention owned by hazard unit under D-275 |
+| D-274 | Supply DE with three resolved source values, a per-source current-readiness mask and a separate per-source EX-bypass guarantee mask; require current readiness for DE consumption and current readiness or a proven EX guarantee for native EX consumption. | Preserve adjacent dependent execution without requiring EX-to-DE forwarding, while distinguishing usable values from stale inputs and keeping hazard matching in the core parent. | Baseline contract retained; D-318 adds a distinct load-deferred permission mask; Section 4.1; optional DE retention under D-275 |
 | D-275 | Centralize dependency/forwarding resolution in core-owned uqu_hazard, with boolean MUA_DE_OPERAND_RETENTION selecting continuous DE resolution (0, default) or local per-instruction source retention (1) behind the same DE interface. | Enable area/performance exploration without duplicating stage hazard logic, while preserving youngest-writer checks, EX guarantees and protocol-required holding state. | Implemented component and core/stage integration; Sections 4.2 and 3.13; supersedes unconditional DE retention in D-224 |
 | D-276 | Make the core-owned hazard unit serve DE and EX with consumer-relative producer priority, common result qualification and register-source forwarding; preserve local stage handshakes and central global control. | Centralize dependency policy across both consumer stages without introducing late MEM operand waits or mixing bus/execution control into hazard tracking. | Implemented standalone under D-279; Section 4.2.1; MUA_DE_OPERAND_RETENTION affects only optional DE source storage |
 | D-277 | Feed the hazard unit normalized EX/MEM/WB producer descriptors containing slot occupancy, up to two pending destinations, primary-result availability/forwardability/data and actual stage advance; assemble these in the core from pipeline metadata and stage outputs. | Keep pending dependencies visible before completion, prevent forwarding intermediate values and separate instruction-specific completion semantics from dependency matching. | Implemented normalized producer interface and core descriptor assembly; Sections 4.2.3 and 3.13 |
@@ -4238,6 +4295,9 @@ later decisions determine the active contract.
 | D-302 | Select CVFPU/FPnew for scalar Zfinx integration and propagate four per-group pipeline-register counts, one placement selector and one divide/square-root selector through complete hardware YAML, core, EX and FPU. | Explore internal timing/area choices without changing ISA coverage, five-stage boundaries or the blocking EX handshake contract. | Implemented; Section 3.3.2; dependency pin under D-303; execution and simulation qualification under D-304 |
 | D-304 | Instantiate the pinned CVFPU in a blocking plain-Verilog Zfinx adapter, translate normalized operations, sample imported reset, cancel on flush and carry results/status to retirement. Default to qualified TH32, retain THMULTI and reject PULP while its known flag failures remain. | Complete actual scalar floating-point execution with explicit backend limits, no extra architectural stages or FP register file, and independent arithmetic/lifecycle checks. | Implemented adapter, EX/core, component exact-arithmetic oracle and RVFI FP CSR observations; Section 3.3 and verification Section 2.9; incorrect exponent-based UF filtering removed under D-305; physical qualification and PULP remain open |
 | D-305 | Add independent Spike Zfinx ELF execution and observe actual third operands/effective rounding in a simulation companion. Preserve IEEE boundary-underflow status and correct the exact-arithmetic oracle using unbounded-exponent tininess. | Check the ISA through an external model and expose common assumptions shared by native RTL/oracles. | Implemented; verification Section 2.10; architectural certification and formal FP models remain open |
-| D-315 | Issue native data requests combinationally in MEM, transfer ownership to WB on grant, and complete loads/stores or raise precise bus faults in WB; allow successful response/request overlap while preserving registered-only DE/EX load forwarding. | Remove mandatory request and completion bubbles without speculative memory effects, extra pipeline boundaries or a store buffer. | Implemented LSU/MEM/WB/core, response-aware RVFI and component/parent/core regressions; Sections 3.8–3.10 |
+| D-315 | Issue native data requests combinationally in MEM, transfer ownership to WB on grant, and complete loads/stores or raise precise bus faults in WB; allow successful response/request overlap while preserving registered-only DE/EX load forwarding. | Remove mandatory request and completion bubbles without speculative memory effects, extra pipeline boundaries or a store buffer. | Implemented LSU/MEM/WB/core; generic WB forwarding supersedes the original registered-only rule under D-319; Sections 3.8–3.10 |
 | D-316 | Bypass an empty IF request holding slot so permitted fetches can be granted in their first eligible cycle; capture stalled requests, preserve registered responses and remove idle address masking. | Align imem/dmem request presentation and reduce cold/redirect refill by one cycle without changing sustained bandwidth or outstanding limits. | Implemented engine, production IF/core regressions and BTB halfword characterization; Sections 15.2 and 15.4 |
 | D-317 | Make MEM/EX2 canonical; default to two-row PP/Dadda/BK with late-C compressor fusion (`dadda_mac`), retaining EX1 product-only `dadda` and shared `iterative` MUL. Remove superseded compressor/adder/cut settings and implementations. | Preserve independent throughput and accumulator recurrence, retain latency/area comparison baselines, and reduce active implementation and verification complexity. | Implemented; current contract in Section 3 and measurement rationale in [multiplier selection](uqu_guide.impl.md#evaluate-arithmetic-and-storage-changes). |
+| D-318 | Add independent default-off live WB-load forwarding to DE/EX and optional LSU response-register removal; explicit EX load-deferred admission may wait for a variable-latency result without claiming next-cycle availability. Preserve the registered late-C route and precise fault/ownership checks. | Explore load-dependency latency and response-storage area while keeping baseline behavior and independently selectable timing paths. | Historical load-specific controls/defaults superseded by D-319; response-buffer removal and explicit deferred admission remain under Sections 3.8–3.10 and 4. |
+| D-319 | Replace load-specific WB route switches with generic `MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX`, both default one and subordinate to `MUA_FORWARDING`; all qualified WB producers use the same result interface. Keep response storage independent (name/default subsequently revised by D-320). | Separate forwarding destination selection from WB result selection and optional fallback storage; default loads now use the same live-result paths as other WB producers. | Implemented; supersedes D-318's load-specific switches/defaults and ordinary D-223 load restriction; dedicated registered late-MAC-C qualification and explicit load-deferred admission remain; storage naming/default superseded by D-320. |
+| D-320 | Use positive `MUA_LSU_RESPONSE_BUFFER`, default zero: zero omits fallback response data/error/valid registers, one retains them. Keep generic WB forwarding independent. | Match the current integrated core's always-accept response contract and make storage an explicit opt-in for parents that may backpressure completion. | Agreed and implemented; supersedes the inverted storage option/default in D-318/D-319. Current XIF ownership/result-ready preserves the unbuffered contract; other integrations must provide response capacity. |

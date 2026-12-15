@@ -128,7 +128,7 @@ module uqu_decompressor_tb #(
         .rs1_i(rs1_i),
         .rs2_i(32'd0),
         .rs_ready_i(3'b111),
-        .rs_ex_guaranteed_i(3'd0),
+        .rs_ex_guaranteed_i(3'd0), .rs_ex_deferred_i(3'd0),
         .rs0_addr_o(),
         .rs1_addr_o(),
         .rs2_addr_o(),

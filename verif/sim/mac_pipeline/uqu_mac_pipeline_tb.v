@@ -11,6 +11,7 @@ module uqu_mac_pipeline_tb #(
     parameter MUA_FORWARD_MEM_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_EX = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
+    parameter MUA_FORWARD_WB_TO_DE = 1,
     parameter MUA_DE_OPERAND_RETENTION = 0
 ) (
     input wire clk_i, rst_ni, flush_i,
@@ -74,7 +75,9 @@ module uqu_mac_pipeline_tb #(
     uqu_hazard #(.ISA_M(1), .MUA_MUL(MUA_MUL),
         .MUA_FORWARDING(MUA_FORWARDING), .MUA_FORWARD_EX_TO_DE(MUA_FORWARD_EX_TO_DE),
         .MUA_FORWARD_MEM_TO_DE(MUA_FORWARD_MEM_TO_DE), .MUA_FORWARD_MEM_TO_EX(MUA_FORWARD_MEM_TO_EX),
-        .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX), .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION)
+        .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX),
+        .MUA_FORWARD_WB_TO_DE(MUA_FORWARD_WB_TO_DE),
+        .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION)
     ) u_hazard (
         .clk_i(clk_i), .rst_ni(rst_ni), .de_valid_i(in_valid_i), .de_clear_i(in_fire || flush_i),
         .de_rs0_addr_i(in_rs0_i), .de_rs1_addr_i(in_rs1_i), .de_rs2_addr_i(in_rs2_i),
@@ -82,7 +85,11 @@ module uqu_mac_pipeline_tb #(
         .de_late_c_i((MUA_MUL == `UQU_MUL_DADDA_MAC) && in_mac_i),
         .ex_late_c_i(late_ex), .ex_primary_registered_i(1'b1), .mem_primary_registered_i(1'b1),
         .de_rs0_o(de_data[0]), .de_rs1_o(de_data[1]), .de_rs2_o(de_data[2]),
-        .de_rs_ready_o(de_ready), .de_rs_ex_guaranteed_o(de_guaranteed),
+        .de_rs_ready_o(de_ready), .de_rs_ex_guaranteed_o(de_guaranteed), .de_rs_ex_deferred_o(),
+        .ex_load_i(1'b0), .mem_load_i(1'b0), .wb_load_i(1'b0),
+        .wb_registered_result_available_i(1'b1),
+        .wb_registered_result_forwardable_i(1'b1),
+        .wb_registered_result_i(wb_data_q),
         .ex_valid_i(ex_valid_q), .ex_rs0_addr_i(ex_addr_q[0]), .ex_rs1_addr_i(ex_addr_q[1]), .ex_rs2_addr_i(ex_addr_q[2]),
         .ex_rs0_i(ex_data_q[0]), .ex_rs1_i(ex_data_q[1]), .ex_rs2_i(ex_data_q[2]),
         .ex_rs_used_i(ex_used), .ex_rs_captured_i(ex_captured_q),
@@ -166,6 +173,7 @@ module uqu_mac_pipeline_tb #(
         .lsu_res_registered_o(),
         .lsu_res_data_o(),
         .lsu_res_forward_data_o(),
+        .lsu_res_load_data_o(),
         .lsu_res_exception_valid_o(),
         .lsu_res_exception_cause_o(),
         .lsu_res_exception_tval_o(),

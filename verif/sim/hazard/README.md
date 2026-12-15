@@ -32,7 +32,9 @@ For each source slot n = 0, 1, 2:
 | `ex_rs_captured_i[2:0]` | Payloads already known to contain the correct operand value. An earlier guarantee does not set this bit. |
 
 Resolved `de_rsN_o` and `ex_rsN_o` values are accompanied by
-`de_rs_ready_o`, `de_rs_ex_guaranteed_o` and `ex_rs_ready_o` masks.
+`de_rs_ready_o`, `de_rs_ex_guaranteed_o`, `de_rs_ex_deferred_o` and
+`ex_rs_ready_o` masks. Deferred permission allows waiting for a load in EX;
+it promises neither a value nor completion in the following cycle.
 Unavailable data need not be zero: producer identity and enabled routes select
 the candidate word independently of result availability/forwardability. Consume
 it only with the corresponding ready bit; an unavailable youngest writer still
@@ -42,7 +44,7 @@ Used x0 is ready with value zero. With `ISA_E=1`, used x16..x31 report
 unavailable rather than aliasing a smaller address; the decoder/core remains
 responsible for producing the illegal-instruction exception.
 
-Slot 2 is implemented only with Zfinx or `XIF=1, XIF_NUM_RS=3`. Both other
+Slot 2 is implemented with Dadda MAC, Zfinx or `XIF=1, XIF_NUM_RS=3`. Both other
 slots always exist. Source addresses/use remain associated with their current
 instruction until it is cleared or replaced. This module assumes that an
 asserted captured-valid bit identifies a value already checked for that source;
@@ -83,7 +85,10 @@ unresolved EX operand, it is MEM, then WB. An unavailable or non-forwardable
 youngest writer blocks older values. No matching writer lets DE use the GPR
 read; unresolved EX operands have no register-file reread and remain blocked.
 `MUA_FORWARDING=0` disables all routes, including WB-to-DE. Individual path
-switches remain independent beneath that master switch.
+switches remain independent beneath that master switch. `MUA_FORWARD_WB_TO_DE`
+and `MUA_FORWARD_WB_TO_EX` both default to one and control every eligible
+primary WB result, including live or retained LSU load responses. Their value
+does not depend on the independent LSU response-buffer storage option.
 
 An available result is forwardable only when its separate forwardable bit and
 route enable also hold. Core integration must keep faulting producer hazards
@@ -103,10 +108,35 @@ be supplied from its youngest primary writer when its result is qualified:
 
 The forwarding master must be enabled. There is no guarantee for an
 unavailable load/offload, a secondary destination or a DE-consumed source.
-WB already supplies current data through WB-to-DE when permitted;
-`wb_advance_i` is accepted for descriptor uniformity but needs no separate
-guarantee logic. The core separately qualifies DE transfer with EX capacity,
+WB already supplies current data through WB-to-DE when permitted.
+The core separately qualifies DE transfer with EX capacity,
 control and age rules. Guarantees do not authorize consuming stale DE payloads.
+
+## Generic WB routes and EX waiting
+
+`wb_result_i` is the single ordinary candidate for both WB routes. The parent
+selects the result from boundary registers, retained LSU response state or
+the live successful load response and supplies its availability/forwardability
+qualifiers. `MUA_FORWARD_WB_TO_DE` and `MUA_FORWARD_WB_TO_EX` gate the whole
+corresponding route, under `MUA_FORWARDING`. Constant disabled selectors remove
+the route's candidate-data cone. The dedicated late-C descriptor remains
+separate: `wb_registered_result_i`, `wb_registered_result_available_i` and
+`wb_registered_result_forwardable_i` preserve its registered-result contract.
+
+The parent supplies `ex_load_i`, `mem_load_i`, `wb_load_i` to identify load
+owners; matching, pending writes, occupancy and source-use rules still apply.
+When the WB-to-EX route is enabled, `de_rs_ex_deferred_o` may authorize a native
+EX consumer to enter with an uncaptured source belonging to a pending load.
+EX waits until that exact producer supplies a successful response and captures
+the operand if another condition prevents its transfer. Arbitrarily delayed
+grants/responses therefore do not turn an early admission into a stale use.
+
+Branches, JALR, CSR and XIF operands require readiness in DE. MAC C does not
+receive load deferral or a live response on its dedicated late-C route. A WB
+load that advances on the current edge cannot authorize EX deferral: its
+response would disappear before the newly admitted consumer reaches EX.
+Such a consumer must capture through enabled DE forwarding or wait for GPR
+visibility. Existing EX consumers can consume/capture the response on that edge.
 
 ## Retention lifecycle and integration
 
@@ -143,13 +173,17 @@ ordered producer transactions and predicts their next stages:
   x0/E bounds, captured EX values, paired writes and unused sources.
 - `guarantees`: actual movement, need-now masking, unavailable results and
   producer/consumer transitions demonstrating the promised MEM/WB value.
+- `live_load`: generic WB route controls for pipeline, retained-load and live-load
+  candidates, independent availability/forwardability, youngest-writer conflicts,
+  deferred EX admission, retiring-producer rejection, x0, captured operands,
+  late-C exclusion and optional DE retention.
 - `lifecycle`: held operands, WB retirement/GPR visibility, clear during
   transfer, replacement, invalid slots, reset and non-capture of guarantees.
 - `randomized`: 500 instruction lifetimes with eight producer-state changes
   each, simultaneous DE/EX consumers and optional state checked at both sides
   of each clock edge. `SEED` controls reproducibility.
 
-Sweep the four independent path booleans over all 16 combinations with both
+Sweep the five independent path booleans over all 32 combinations with both
 retention modes using complete hardware YAMLs; also exercise the forwarding
 master disabled, RV32E+Zfinx, and two-/three-source paired-XIF profiles.
 Run metadata and configurations live under the usual per-config build paths.

@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT/'verif/perfsim'))
 from map_explorer import STAGES, UquMapping, load_profile
+from perfsim_fixtures import load_map_configuration
 
 
 class Graph:
@@ -55,9 +56,8 @@ class MappingTests(unittest.TestCase):
 
     def test_frontend_envelope_configuration_and_sharing_identity(self):
         sys.path.insert(0,str(ROOT/'verif/sim/common'))
-        from config_frontend import load_configurations
         from model import describe
-        row=load_configurations(['rv32im_dadda'],contract='map_dse')[0]
+        row=load_map_configuration(self, 'rv32im_dadda')
         config=dict(row['config'],MUA_BRANCH_PREDICTOR='none')
         a=describe(config,contract='map_dse')
         fetch=a['external_models']['fetchModel']['parameters']
@@ -77,9 +77,8 @@ class MappingTests(unittest.TestCase):
 
     def test_bpu_parameters_and_retention_coverage(self):
         sys.path.insert(0,str(ROOT/'verif/sim/common'))
-        from config_frontend import load_configurations
         from model import describe
-        config=load_configurations(['rv32im_dadda'],contract='map_dse')[0]['config']
+        config=load_map_configuration(self, 'rv32im_dadda')['config']
         b=describe(dict(config,ISA_C=1,MUA_BRANCH_PREDICTOR='bimodal',MUA_BTB='direct_mapped',
                         MUA_BTB_IDATA_HWORDS=6),contract='map_dse')
         f=b['external_models']['fetchModel']['parameters']
@@ -88,22 +87,24 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(b['coverage']['MUA_BTB_IDATA_HWORDS'],'reference_clocked_bpu_model')
         retained=describe(dict(config,MUA_DE_OPERAND_RETENTION=1),contract='map_dse')
         normal=describe(config,contract='map_dse')
-        self.assertEqual(retained['id'],normal['id'])
+        self.assertNotEqual(retained['id'],normal['id'])
         self.assertEqual(retained['coverage']['MUA_DE_OPERAND_RETENTION'],
-                         'cycle_equivalent_in_supported_forwarding_profile')
+                         'producer_window_retention')
 
     def test_independent_forwarding_and_retention_identity(self):
-        from config_frontend import load_configurations
         from model import describe,render,FORWARD_PATHS
-        config=load_configurations(['rv32im_dadda'],contract='map_dse')[0]['config']
+        config=load_map_configuration(self, 'rv32im_dadda')['config']
         baseline=describe(config,contract='map_dse')
         identities={baseline['id']}
-        for mask in range(15):
-            c=dict(config,**{p:int(bool(mask&(1<<i))) for i,p in enumerate(FORWARD_PATHS)})
+        # Live WB paths remain unsupported; exercise every modeled EX/MEM choice.
+        supported_paths = ('MUA_FORWARD_EX_TO_DE', 'MUA_FORWARD_MEM_TO_DE',
+                           'MUA_FORWARD_MEM_TO_EX')
+        for mask in range(1 << len(supported_paths)):
+            c=dict(config,**{p:int(bool(mask&(1<<i))) for i,p in enumerate(supported_paths)})
             d=describe(c,contract='map_dse');identities.add(d['id'])
             self.assertTrue(d['schedule']['fine_forwarding'])
             self.assertEqual([d['schedule'][p.removeprefix('MUA_').lower()] for p in FORWARD_PATHS],
-                             [bool(mask&(1<<i)) for i in range(4)])
+                             [bool(c[p]) for p in FORWARD_PATHS])
             self.assertNotIn('Da -> OperandWait',render(d))
             self.assertNotIn('{Xa, Xb} -> ALU',render(d))
             retained=describe(dict(c,MUA_DE_OPERAND_RETENTION=1),contract='map_dse')
@@ -112,8 +113,8 @@ class MappingTests(unittest.TestCase):
             off=describe(dict(c,MUA_FORWARDING=0),contract='map_dse')
             off_ret=describe(dict(c,MUA_FORWARDING=0,MUA_DE_OPERAND_RETENTION=1),contract='map_dse')
             self.assertEqual(off['id'],off_ret['id'])
-        self.assertEqual(len(identities),16)
-        self.assertIn('Da -> OperandWait',render(baseline))
+        self.assertEqual(len(identities),8)
+        self.assertNotIn('Da -> OperandWait',render(baseline))
         self.assertEqual(UquMapping(True).edge_name(SimpleNamespace(isDynamic=lambda:True,name='AdmissionBase')),'EX_stage')
 
     def test_positive_delay_bias_preserves_zero_wait(self):
@@ -212,7 +213,6 @@ class MappingTests(unittest.TestCase):
         if not python.is_file() or not original.is_dir() or not shutil.which('c++'):
             self.skipTest('requires provisioned generator Python and C++')
         sys.path.insert(0,str(ROOT/'verif/sim/common'))
-        from config_frontend import load_configurations
         from model import render,describe
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory);generator=folder/'generator'
@@ -221,7 +221,7 @@ class MappingTests(unittest.TestCase):
                 subprocess.run(['patch','-p1','-i',str(ROOT/'verif/perfsim/patches'/patch)],cwd=generator,
                                check=True,stdout=subprocess.PIPE)
             dsl=folder/'model.corePerfDsl'
-            config=load_configurations(['rv32im_dadda'],contract='map_dse')[0]['config']
+            config=load_map_configuration(self, 'rv32im_dadda')['config']
             for change in ({},{'MUA_FORWARD_MEM_TO_DE':0},{'MUA_FORWARDING':0}):
                 dsl.write_text(render(describe(dict(config,**change),contract='map_dse')))
                 run=subprocess.run([str(python),str(ROOT/'verif/perfsim/tests/map_algebra.py'),str(generator),str(dsl),str(folder)],

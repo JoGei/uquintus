@@ -16,7 +16,7 @@ struct TraceFetchState {
     bool static_not_taken=true, compressed=false,forwarding=true,split_mul=false;
     unsigned predictor=0,bp_entries=16,btb_entries=16,idata_hwords=0;
     bool btb=false;
-    bool fine_forwarding=false,forward_ex_to_de=true,forward_mem_to_de=true,forward_mem_to_ex=true,forward_wb_to_ex=true,operand_retention=false;
+    bool fine_forwarding=false,forward_ex_to_de=true,forward_mem_to_de=true,forward_mem_to_ex=true,forward_wb_to_ex=true,forward_wb_to_de=true,operand_retention=false;
     unsigned admission_delay=0;
     uint64_t hazard_wait_cycles=0;
     BpuState::Prediction prediction;
@@ -81,7 +81,7 @@ public:
         admission_delay=0;
         if(fine_forwarding) {
             hazards.forwarding=forwarding;hazards.ex_to_de=forward_ex_to_de;hazards.mem_to_de=forward_mem_to_de;
-            hazards.mem_to_ex=forward_mem_to_ex;hazards.wb_to_ex=forward_wb_to_ex;hazards.retention=operand_retention;
+            hazards.mem_to_ex=forward_mem_to_ex;hazards.wb_to_ex=forward_wb_to_ex;hazards.wb_to_de=forward_wb_to_de;hazards.retention=operand_retention;
             const auto base=std::max({arrival+1,ex,serial+1});
             admission=hazards.admit(rs1,rs2,arrival+1,base,control || csr || event==1);
             if(admission-base>=255)throw std::runtime_error("hazard delay exceeds upstream byte vector");

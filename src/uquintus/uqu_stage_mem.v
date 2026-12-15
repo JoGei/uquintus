@@ -5,7 +5,8 @@
 // instruction identity, validity, and the core-wide PMP block.
 module uqu_stage_mem #(
     parameter ISA_M = 0,
-    parameter MUA_MUL = `UQU_MUL_DADDA_MAC
+    parameter MUA_MUL = `UQU_MUL_DADDA_MAC,
+    parameter MUA_LSU_RESPONSE_BUFFER = 0
 ) (
     input  wire        clk_i,
     input  wire        rst_ni,
@@ -40,6 +41,7 @@ module uqu_stage_mem #(
     output wire        lsu_res_valid_o,
     output wire        lsu_res_registered_o,
     output wire [31:0] lsu_res_data_o,
+    output wire [31:0] lsu_res_load_data_o,
     output wire [31:0] lsu_res_forward_data_o,
     output wire        lsu_res_exception_valid_o,
     output wire [4:0]  lsu_res_exception_cause_o,
@@ -133,7 +135,9 @@ module uqu_stage_mem #(
         end
     end
 
-    uqu_lsu u_lsu (
+    uqu_lsu #(
+        .MUA_LSU_RESPONSE_BUFFER(MUA_LSU_RESPONSE_BUFFER)
+    ) u_lsu (
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush_i),
         .res_flush_i(lsu_res_flush_i || cancel_response_q),
         .req_valid_i(lsu_req_valid), .req_ready_o(lsu_req_ready),
@@ -145,7 +149,8 @@ module uqu_stage_mem #(
         .req_exception_tval_o(lsu_exception_tval),
         .busy_o(lsu_busy_o), .res_valid_o(lsu_res_valid_o),
         .res_ready_i(lsu_res_ready_i), .res_registered_o(lsu_res_registered_o),
-        .res_data_o(lsu_res_data_o), .res_forward_data_o(lsu_res_forward_data_o),
+        .res_data_o(lsu_res_data_o), .res_load_data_o(lsu_res_load_data_o),
+        .res_forward_data_o(lsu_res_forward_data_o),
         .res_exception_valid_o(lsu_res_exception_valid_o),
         .res_exception_cause_o(lsu_res_exception_cause_o),
         .res_exception_tval_o(lsu_res_exception_tval_o),

@@ -10,7 +10,7 @@ def inputs(**changes):
              instr=0x13, original_instr=0x13, compressed=0, priv_m=1,
              debug_mode=0, tw=0, frm=0, exception_valid=0, exception_cause=0,
              exception_tval=0, rs0=0xA5A5, rs1=0x5A5A, rs2=0x1234,
-             rs_ready=7, rs_ex_guaranteed=0, xif_force=0, xif_id_valid=1, xif_id=2,
+             rs_ready=7, rs_ex_guaranteed=0, rs_ex_deferred=0, xif_force=0, xif_id_valid=1, xif_id=2,
              hart_id=0, xif_cleanup_ready=1, xif_issue_ready=0,
              xif_issue_accept=0, xif_issue_writeback=0,
              xif_issue_register_read=0, xif_register_ready=0)
@@ -58,7 +58,7 @@ class DEModel:
         need_now = source_used if not source_native or d['branch'] or d['wb_kind'] == 1 else 0
         ex_used = d['rs_used'] if source_native and d['fu'] != 3 else 0
         ready_now = i['rs_ready'] & need_now == need_now
-        ready_ex = (i['rs_ready'] | i['rs_ex_guaranteed']) & ex_used == ex_used
+        ready_ex = (i['rs_ready'] | i['rs_ex_guaranteed'] | i['rs_ex_deferred']) & ex_used == ex_used
         addresses = [d['rs1'], d['rs2'], d['rs3']] if source_native else [0]*3
         if offer and not self.issued:
             addresses = [(i['instr'] >> 15) & 31, (i['instr'] >> 20) & 31,

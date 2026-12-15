@@ -1,4 +1,4 @@
-"""Native full-core programs, checked at retirement rather than by cycle counts."""
+"""Native core programs with architectural and selected pipeline timing checks."""
 import json
 import os
 from pathlib import Path
@@ -669,6 +669,169 @@ class OperandCaptureTest(CoreTest):
         assert self.word(self.memory,0x4000) == product
         self.logger.info('%d admissions used deferred EX operands',self.deferred_admissions)
         self.drop_objection()
+
+
+class LoadBypassTest(CoreTest):
+    """Architectural checks plus measured response/consumer timing.
+
+    The interpreter remains the value oracle. These observations check when
+    native consumers may execute, rather than predicting their arithmetic.
+    """
+    async def cycle(self, *args, **kwargs):
+        # Delay each first request in the third image. The ordinary bus agent
+        # still checks persistence, payload stability and response ownership.
+        if self.grant_delay and kwargs.get('rst', 1) and self.signal('dmem_req_o'):
+            owner = self.signal('mem_pc_q')
+            left = self.grant_delays.setdefault(owner, self.grant_delay)
+            if left:
+                kwargs['grant'] = 0
+                self.grant_delays[owner] = left - 1
+                self.delayed_grant_cycles += 1
+        cycle = self.cycles
+        o = await super().cycle(*args, **kwargs)
+        if not kwargs.get('rst', 1):
+            return o
+        self.samples.append(dict(cycle=cycle, **{key: o[key] for key in (
+            'de_valid_q', 'de_pc_q', 'de_fire', 'de_captured', 'de_deferred',
+            'ex_valid_q', 'ex_pc_q', 'ex_fire', 'dmem_rvalid_i',
+            'dmem_err_i', 'wb_pc_q', 'wb_retire', 'wb_result_valid')}))
+        if o['dmem_rvalid_i'] and o['dmem_err_i']:
+            # Faulting requests never retire, so remove their explicitly
+            # checked access before the next successful-memory oracle event.
+            assert self.accesses and self.accesses[0][0] == o['wb_pc_q']
+            assert o['wb_exception_fire'] and not o['wb_result_valid']
+            self.accesses.pop(0)
+        return o
+
+    def pair(self, program, boot, name, load, consumer, tail=()):
+        pc = boot + 4*len(program)
+        self.pairs.append(dict(name=name, load_pc=pc, consumer_pc=pc+4,
+                               image=self.image))
+        program.extend([load, consumer, *tail])
+
+    def measure(self):
+        rows = []
+        for pair in self.pairs:
+            response = [s for s in self.samples if s['dmem_rvalid_i'] and
+                        s['wb_pc_q'] == pair['load_pc']]
+            de = [s for s in self.samples if s['de_fire'] and
+                  s['de_pc_q'] == pair['consumer_pc']]
+            ex = [s for s in self.samples if s['ex_fire'] and
+                  s['ex_pc_q'] == pair['consumer_pc']]
+            assert len(response) == len(de) == len(ex) == 1, (pair, response, de, ex)
+            r, d, e = response[0]['cycle'], de[0]['cycle'], ex[0]['cycle']
+            rows.append(dict(pair, response_cycle=r, de_cycle=d, ex_cycle=e,
+                             de_after_response=d-r, ex_after_response=e-r))
+            # ID consumers must use the actual value; only native EX consumers
+            # may enter EX with a deferred load operand and wait there.
+            if pair['name'] in ('branch', 'jalr', 'csr'):
+                assert d >= r, rows[-1]
+                assert not de[0]['de_deferred'], rows[-1]
+            if pair['name'] not in ('overwrite', 'x0'):
+                assert e >= r, ('consumer executed before its load returned', rows[-1])
+        return rows
+
+    async def run_phase(self):
+        self.raise_objection()
+        self.samples, self.pairs = [], []
+        self.grant_delays = {}
+        self.grant_delay = self.delayed_grant_cycles = 0
+        self.data(0x8000, 0x12345678)
+        self.data(0x8004, 1)
+        self.data(0x800c, 0x456)
+        self.data(0x8010, 0x89abcdef)
+        self.data(0x8014, 0x8040)
+        self.data(0x8018, 0x81ff80fe)
+        # Independent images avoid reusing retired PCs across reset epochs.
+        # Both one-cycle and delayed responses use exactly the same program.
+        for image, latency, delay in ((0, 1, 0), (1, 5, 0), (2, 1, 3)):
+            self.image = image
+            boot = BOOT + image*0x1000
+            self.memory_timing = dict(imem_latency=1, dmem_latency=latency)
+            self.random_wait = False
+            self.grant_delay = delay
+            program = [0x000080b7, ins_i(2, 0, 7), ins_i(3, 0, -1)]
+            self.pair(program, boot, 'alu', ins_i(3, 1, 0, 2, 3), ins_r(4, 3, 2))
+            self.pair(program, boot, 'branch', ins_i(3, 1, 4, 2, 3),
+                      ins_b(3, 0, 8, 1), [ins_s(0, 2)])
+            target = boot + 4*len(program) + 12
+            self.data(0x8008, target)
+            self.pair(program, boot, 'jalr', ins_i(3, 1, 8, 2, 3),
+                      ins_i(5, 3, 0, 0, 0x67), [ins_s(0, 2), ins_i(4, 4, 1)])
+            self.pair(program, boot, 'csr', ins_i(3, 1, 12, 2, 3),
+                      csr(0x340, rd=6, rs=3), [csr(0x340, rd=7, f=2)])
+            self.pair(program, boot, 'store_data', ins_i(3, 1, 16, 2, 3),
+                      ins_s(1, 3, 32), [ins_i(8, 1, 32, 2, 3)])
+            self.pair(program, boot, 'store_address', ins_i(3, 1, 20, 2, 3),
+                      ins_s(3, 2), [ins_i(8, 1, 64, 2, 3)])
+            self.pair(program, boot, 'overwrite', ins_i(3, 1, 0, 2, 3),
+                      ins_i(3, 0, 91), [ins_r(4, 3, 2)])
+            self.pair(program, boot, 'x0', ins_i(0, 1, 0, 2, 3), ins_i(4, 0, 19))
+            for name, funct3, offset in (('lb', 0, 24), ('lbu', 4, 25),
+                                         ('lh', 1, 26), ('lhu', 5, 24)):
+                self.pair(program, boot, name, ins_i(3, 1, offset, funct3, 3),
+                          ins_r(4, 3, 2))
+            self.pair(program, boot, 'both_sources', ins_i(3, 1, 0, 2, 3),
+                      ins_r(4, 3, 3))
+            end = self.put(boot, program)
+            self.put(end, [ins_j(0, 0)])
+            await self.reset(boot)
+            await self.finish(end)
+            assert self.regs[4] == 0x2468acf0 and self.regs[7] == 0x456
+            assert self.word(self.memory, 0x8020) == 0x89abcdef
+            assert self.word(self.memory, 0x8040) == 7
+            assert not self.accesses and not self.faults and not self.traps
+        assert self.delayed_grant_cycles, 'delayed-grant scenario did not stall a request'
+        rows = self.measure()
+        forward = bool(self.params['MUA_FORWARDING'])
+        de_enabled = forward and self.params['MUA_FORWARD_WB_TO_DE']
+        ex_enabled = forward and self.params['MUA_FORWARD_WB_TO_EX']
+        native = [row for row in rows if row['name'] in ('alu', 'both_sources')]
+        if ex_enabled:
+            assert any(row['ex_after_response'] == 0 for row in native), rows
+        elif de_enabled:
+            assert any(row['de_after_response'] == 0 and row['ex_after_response'] == 1
+                       for row in native), rows
+        else:
+            assert all(row['de_after_response'] >= 1 and row['ex_after_response'] >= 2
+                       for row in native), rows
+        Path('load-bypass-timing.json').write_text(json.dumps(dict(
+            parameters={name: self.params[name] for name in (
+                'MUA_FORWARDING', 'MUA_FORWARD_WB_TO_DE',
+                'MUA_FORWARD_WB_TO_EX', 'MUA_LSU_RESPONSE_BUFFER')},
+            delayed_grant_cycles=self.delayed_grant_cycles, cases=rows), indent=2))
+        self.logger.info('Load response to ALU EX transfer (cycles): %s',
+                         [(row['image'], row['ex_after_response']) for row in rows
+                          if row['name'] == 'alu'])
+
+        # A faulty producer kills the speculative consumer. After recovery the
+        # same instruction reads the old architectural x3; no raw fault data is
+        # allowed into a GPR or a forwarded consumer. A younger illegal token
+        # must also leave an older successful load's response drain intact.
+        self.grant_delay = 0
+        self.memory_timing = dict(imem_latency=1, dmem_latency=5)
+        self.skip_handler()
+        boot = BOOT + 0x3000
+        program = self.setup_traps() + [0x000080b7, ins_i(2, 0, 7), ins_i(3, 0, 47)]
+        fault_pc = boot + 4*len(program)
+        self.errors['dmem'].add(0x801c)
+        self.expected_faults[fault_pc] = (5, 0x801c)
+        program += [ins_i(3, 1, 28, 2, 3), ins_r(4, 3, 2), ins_i(5, 1, 0, 2, 3)]
+        illegal_pc = boot + 4*len(program)
+        self.expected_faults[illegal_pc] = (2, 0xffffffff)
+        program += [0xffffffff, ins_r(6, 5, 2)]
+        end = self.put(boot, program)
+        self.put(end, [ins_j(0, 0)])
+        await self.reset(boot)
+        await self.finish(end)
+        assert self.regs[4] == 54 and self.regs[6] == 0x1234567f
+        assert len(self.faults) == 2 and not self.accesses and not self.traps
+        self.drop_objection()
+
+
+@cocotb.test(timeout_time=1000, timeout_unit='us')
+async def load_bypass(_dut):
+    await uvm_root().run_test('LoadBypassTest')
 
 
 class CsrForwardingTest(CoreTest):

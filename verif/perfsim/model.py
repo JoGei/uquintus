@@ -5,10 +5,10 @@ from pathlib import Path
 from memory import load as load_memory,validate as validate_memory,parameters as memory_parameters
 
 ROOT = Path(__file__).resolve().parents[2]
-MODEL_VERSION = 'uqu-five-stage-admission-v5'
-MAP_MODEL_VERSION = 'uqu-map-dse-v8'
+MODEL_VERSION = 'uqu-five-stage-admission-v6'
+MAP_MODEL_VERSION = 'uqu-map-dse-v9'
 FORWARD_PATHS = ('MUA_FORWARD_EX_TO_DE', 'MUA_FORWARD_MEM_TO_DE',
-                 'MUA_FORWARD_MEM_TO_EX', 'MUA_FORWARD_WB_TO_EX')
+                 'MUA_FORWARD_MEM_TO_EX', 'MUA_FORWARD_WB_TO_EX', 'MUA_FORWARD_WB_TO_DE')
 
 
 def fingerprint(value):
@@ -19,6 +19,11 @@ def describe(config, imem_latency=1, dmem_latency=1, catalog=None, contract="que
     if contract not in ("queue", "map_dse"):
         raise ValueError("unknown timing-model contract")
     """Fail closed outside the first, deliberately limited model profile."""
+    for name in ('MUA_FORWARD_WB_TO_DE', 'MUA_FORWARD_WB_TO_EX'):
+        if config['MUA_FORWARDING'] and config[name]:
+            raise ValueError(f'{name}=1 has no qualified live-WB perfsim model; use RTL simulation')
+    if not config['MUA_LSU_RESPONSE_BUFFER']:
+        raise ValueError('MUA_LSU_RESPONSE_BUFFER=0 has no qualified response-storage perfsim model; use RTL simulation')
     for name in ('ISA_ZFINX', 'ISA_F', 'ISA_A',
                  'ISA_ZIFENCEI', 'XIF', 'DEBUG', 'MUA_HARDENED'):
         if config[name]:
@@ -56,6 +61,7 @@ def describe(config, imem_latency=1, dmem_latency=1, catalog=None, contract="que
                     forward_mem_to_de=bool(config['MUA_FORWARDING'] and config['MUA_FORWARD_MEM_TO_DE']),
                     forward_mem_to_ex=bool(config['MUA_FORWARDING'] and config['MUA_FORWARD_MEM_TO_EX']),
                     forward_wb_to_ex=bool(config['MUA_FORWARDING'] and config['MUA_FORWARD_WB_TO_EX']),
+                    forward_wb_to_de=bool(config['MUA_FORWARDING'] and config['MUA_FORWARD_WB_TO_DE']),
                     operand_retention=bool(fine and config['MUA_DE_OPERAND_RETENTION']),
                     mul_cycles=mul_cycles if config['ISA_M'] else 1,
                     div_cycles=div_cycles if config['ISA_M'] else 1,
@@ -90,7 +96,7 @@ def describe(config, imem_latency=1, dmem_latency=1, catalog=None, contract="que
             predictor=catalog['MUA_BRANCH_PREDICTOR'][schedule['predictor']]['value'],
             btb=schedule['btb']=='direct_mapped',bp_entries=schedule['bp_entries'],
             btb_entries=schedule['btb_entries'],idata_hwords=schedule['idata_hwords'],
-            **{k:schedule[k] for k in ('fine_forwarding','forward_ex_to_de','forward_mem_to_de','forward_mem_to_ex','forward_wb_to_ex','operand_retention')}))
+            **{k:schedule[k] for k in ('fine_forwarding','forward_ex_to_de','forward_mem_to_de','forward_mem_to_ex','forward_wb_to_ex','forward_wb_to_de','operand_retention')}))
         external_models['fetchModel']['parameters'].update(memory_profile=True,
             **memory_parameters(memory['imem'],'imem'),**memory_parameters(memory['dmem'],'dmem'))
         external_models['hazardModel']=dict(implementation='uqu/TraceHazardModel.h',parameters={})

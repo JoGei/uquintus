@@ -20,6 +20,8 @@ module uqu_core_tb #(
     parameter MUA_FORWARD_MEM_TO_DE = 1,
     parameter MUA_FORWARD_MEM_TO_EX = 1,
     parameter MUA_FORWARD_WB_TO_EX = 1,
+    parameter MUA_FORWARD_WB_TO_DE = 1,
+    parameter MUA_LSU_RESPONSE_BUFFER = 0,
     parameter MUA_DE_OPERAND_RETENTION = 0,
     parameter MUA_C_IMPL = `UQU_C_IMPL_DECOMPRESS,
     parameter MUA_C_DECOMPRESS_STAGE = `UQU_C_DECOMPRESS_IF,
@@ -189,6 +191,8 @@ module uqu_core_tb #(
         .MUA_FORWARD_MEM_TO_DE(MUA_FORWARD_MEM_TO_DE),
         .MUA_FORWARD_MEM_TO_EX(MUA_FORWARD_MEM_TO_EX),
         .MUA_FORWARD_WB_TO_EX(MUA_FORWARD_WB_TO_EX),
+        .MUA_FORWARD_WB_TO_DE(MUA_FORWARD_WB_TO_DE),
+        .MUA_LSU_RESPONSE_BUFFER(MUA_LSU_RESPONSE_BUFFER),
         .MUA_DE_OPERAND_RETENTION(MUA_DE_OPERAND_RETENTION),
         .MUA_C_IMPL(MUA_C_IMPL),
         .MUA_C_DECOMPRESS_STAGE(MUA_C_DECOMPRESS_STAGE),
@@ -296,7 +300,7 @@ module uqu_core_tb #(
         .ex_rs2_rdata_i(u_core.ex_rs[1]),
         .mem_enable_i(u_core.mem_enable),
         .wb_response_i(dmem_rvalid_i && u_core.wb_valid_q && u_core.wb_lsu_q &&
-                       !u_core.u_mem.u_lsu.response_buffer_valid_q),
+                       !u_core.u_mem.u_lsu.response_buffer_valid),
         .wb_response_data_i(dmem_rdata_i),
         .mem_fire_i(u_core.mem_fire),
         .mem_lsu_i(u_core.mem_lsu_q),
@@ -541,6 +545,35 @@ module uqu_core_tb #(
         `include "uqu_rvfi_csr_list.vh"
         `undef UQU_RVFI_CSR
     );
+    // The integrated core has no WB commit backpressure for an LSU owner.
+    // Check this even with response buffering enabled: it is the obligation
+    // that permits MUA_LSU_RESPONSE_BUFFER=0 to omit the fallback storage.
+    // A canceled transaction may instead drain without a live WB owner.
+    always @(posedge clk_i) begin
+        if (rst_ni) begin
+            if (u_core.u_mem.u_lsu.response_buffer_valid)
+                $fatal(1, "integrated LSU unexpectedly buffered a response");
+            if (dmem_rvalid_i) begin
+                if (!u_core.u_mem.u_lsu.pending_q)
+                    $fatal(1, "data response has no outstanding LSU owner");
+                if (!u_core.u_mem.u_lsu.pending_done)
+                    $fatal(1, "data response was neither consumed nor discarded");
+                if (!u_core.u_mem.u_lsu.killed_q &&
+                    !u_core.u_mem.u_lsu.res_flush_i) begin
+                    if (!u_core.wb_valid_q || !u_core.wb_lsu_q ||
+                        !u_core.lsu_res_ready)
+                        $fatal(1, "live LSU response lacks a ready WB owner");
+                    if (!dmem_err_i && u_core.wb_rd_we_q &&
+                        (u_core.wb_rd_q != 5'd0) && !u_core.wb_we0)
+                        $fatal(1, "successful load did not commit on response edge");
+                end
+                if ((dmem_err_i || u_core.u_mem.u_lsu.we_q ||
+                     (u_core.wb_rd_q == 5'd0)) && u_core.wb_result_valid)
+                    $fatal(1, "invalid live load candidate was qualified");
+            end
+        end
+    end
+
     `include "uqu_bpu_monitor_connect.vh"
 endmodule
 

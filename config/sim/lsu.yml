@@ -1,7 +1,8 @@
 top_module: uqu_lsu
 bender_target: lsu
 test_module: test_uqu_lsu
-parameters: []
+parameters:
+  - MUA_LSU_RESPONSE_BUFFER
 tests:
   - directed
   - randomized

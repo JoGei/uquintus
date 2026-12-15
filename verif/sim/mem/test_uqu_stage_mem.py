@@ -56,6 +56,8 @@ class MemTest(uvm_test):
 
     async def execute(self, item, allow=True, error=False, grant_delay=0, response_delay=0, hold=0):
         d = self.dut
+        # The buffer-free contract requires WB to accept each arriving response.
+        hold = hold if self.params['MUA_LSU_RESPONSE_BUFFER'] else 0
         self.drive(item)
         d.valid_i.value = 1
         d.pmp_allow_i.value = int(allow)
@@ -105,6 +107,8 @@ class MemTest(uvm_test):
                                for n in ('data', 'exception_valid', 'exception_cause', 'exception_tval'))
         assert int(d.lsu_res_valid_o.value) and result() == expected
         assert not int(d.lsu_res_registered_o.value)
+        if not item['we']:
+            assert int(d.lsu_res_load_data_o.value) == self.memory.result(req, False)[0]
         await self.edge()
         d.dmem_rvalid_i.value = 0
         d.dmem_rdata_i.value = raw ^ 0xFFFFFFFF
@@ -131,6 +135,7 @@ class DirectedTest(MemTest):
                     await self.execute(token(lsu=1, we=we, op=op, result=0x1000+offset,
                         store_data=0x87654321), grant_delay=2, response_delay=3, hold=2)
             await self.execute(token(lsu=1, we=we, result=0x1000), error=True)
+            await self.execute(token(lsu=1, we=we, result=0x1000), hold=3, error=True)
             await self.execute(token(lsu=1, we=we, result=0x1000), allow=False)
         await self.execute(token(lsu=1, exception_valid=1, exception_cause=2, exception_tval=0xBAD))
         self.drop_objection()
@@ -164,6 +169,51 @@ class ControlTest(MemTest):
         await self.settle()
         assert not int(d.dmem_req_o.value)
         d.request_permit_i.value = 1
+        if not self.params['MUA_LSU_RESPONSE_BUFFER']:
+            # With no fallback storage the parent must preserve the reservation
+            # until grant and accept the response. This is the core contract.
+            d.dmem_gnt_i.value = 0
+            for _ in range(3):
+                await self.edge()
+                assert int(d.dmem_req_o.value) and not int(d.valid_o.value)
+            d.dmem_gnt_i.value = 1
+            await self.edge()
+            d.dmem_gnt_i.value = 0
+            d.valid_i.value = 0
+            d.lsu_res_ready_i.value = 1
+            d.dmem_rvalid_i.value = 1
+            d.dmem_rdata_i.value = 0xCAFE
+            await self.settle()
+            assert int(d.lsu_res_valid_o.value) and not int(d.lsu_res_registered_o.value)
+            assert int(d.lsu_res_data_o.value) == 0xCAFE
+            await self.edge()
+            d.dmem_rvalid_i.value = 0
+            assert not int(d.lsu_busy_o.value)
+        else:
+            await self.check_buffered_backpressure()
+        # Flush an accepted-but-not-transferred operation: cancel and drain.
+        await self.initialize()
+        self.drive(token(lsu=1, result=0x1000))
+        d.valid_i.value = 1
+        await self.edge()  # present, no grant
+        d.ready_i.value = 0
+        d.dmem_gnt_i.value = 1
+        await self.edge()
+        d.dmem_gnt_i.value = 0
+        d.flush_i.value = 1
+        await self.edge()
+        d.valid_i.value = 0
+        d.flush_i.value = 0
+        await self.edge()
+        d.dmem_rvalid_i.value = 1
+        await self.settle()
+        assert not int(d.lsu_res_valid_o.value)
+        await self.edge()
+        assert not int(d.lsu_busy_o.value)
+        self.drop_objection()
+
+    async def check_buffered_backpressure(self):
+        d = self.dut
         d.dmem_gnt_i.value = 0
         await self.edge()  # Request is now held waiting for grant.
         d.ready_i.value = 0
@@ -186,26 +236,6 @@ class ControlTest(MemTest):
         assert int(d.lsu_res_valid_o.value)
         await self.edge()
         assert not int(d.lsu_busy_o.value)
-        # Flush an accepted-but-not-transferred operation: cancel and drain.
-        await self.initialize()
-        self.drive(token(lsu=1, result=0x1000))
-        d.valid_i.value = 1
-        await self.edge()  # present, no grant
-        d.ready_i.value = 0
-        d.dmem_gnt_i.value = 1
-        await self.edge()
-        d.dmem_gnt_i.value = 0
-        d.flush_i.value = 1
-        await self.edge()
-        d.valid_i.value = 0
-        d.flush_i.value = 0
-        await self.edge()
-        d.dmem_rvalid_i.value = 1
-        await self.settle()
-        assert not int(d.lsu_res_valid_o.value)
-        await self.edge()
-        assert not int(d.lsu_busy_o.value)
-        self.drop_objection()
 
 
 @cocotb.test()

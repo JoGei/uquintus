@@ -8,6 +8,11 @@ DE/EX computation are normalized-token/completion stubs, not instruction
 decoders or an executing processor. Only control/architectural startup state
 is reset; invalid payload may remain stale.
 
+This fixture explicitly enables `MUA_LSU_RESPONSE_BUFFER=1` because its
+`commit_enable_i` input can stall WB after a memory request has launched. The
+fault test exercises retention of a load-error response during that stall.
+The integrated core ties commitment permission high and defaults to no buffer.
+
 ```sh
 make test COMPONENT=pipeline_ctrl_parent CONFIG=rv32i
 make test COMPONENT=pipeline_ctrl_parent CONFIG=rv32i_zifencei

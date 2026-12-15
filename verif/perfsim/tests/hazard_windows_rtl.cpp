@@ -18,7 +18,7 @@ int main(int argc,char** argv) {
     unsigned checked=0;
     for(unsigned trial=0;trial<1000;++trial) {
         Windows model;model.forwarding=UQU_MASTER;model.ex_to_de=UQU_MASK&1;model.mem_to_de=UQU_MASK&2;
-        model.mem_to_ex=UQU_MASK&4;model.wb_to_ex=UQU_MASK&8;model.retention=UQU_RETAIN;
+        model.mem_to_ex=UQU_MASK&4;model.wb_to_ex=UQU_MASK&8;model.wb_to_de=UQU_MASK&16;model.retention=UQU_RETAIN;
         Producer p[2];uint64_t ex=0,mem=0,wb=0;
         for(unsigned i=0;i<2;++i) {
             p[i].rd=(trial%7==0)?3:3+i;

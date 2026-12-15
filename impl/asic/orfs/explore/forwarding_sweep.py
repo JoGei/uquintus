@@ -23,6 +23,7 @@ SPEC = importlib.util.spec_from_file_location('bpu_measurements', HELPER)
 measure = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(measure)
 PATHS = (
+    ('wb2de', 'MUA_FORWARD_WB_TO_DE'),
     ('wb2ex', 'MUA_FORWARD_WB_TO_EX'),
     ('mem2ex', 'MUA_FORWARD_MEM_TO_EX'),
     ('mem2de', 'MUA_FORWARD_MEM_TO_DE'),
@@ -32,14 +33,14 @@ FORWARD_PARAMS = {'MUA_FORWARDING', *(parameter for _, parameter in PATHS)}
 
 
 def make_cases(base, prefix='fwd-imc-b16-t16-h6-cif'):
-    """WB-to-DE is implicit in the master switch; there is no WB-to-MEM path."""
+    """Add each explicit ordinary forwarding route while preserving other knobs."""
     cases, configs = [], {}
-    for step in range(6):
+    for step in range(len(PATHS) + 1):
         config = dict(base, MUA_FORWARDING=int(step > 0))
-        config.update({parameter: int(step >= index + 2)
+        config.update({parameter: int(step >= index + 1)
                        for index, (_, parameter) in enumerate(PATHS)})
-        paths = ['wb2de'] + [label for label, parameter in PATHS if config[parameter]] if step else []
-        added = (['none', 'wb2de'] + [label for label, _ in PATHS])[step]
+        paths = [label for label, parameter in PATHS if config[parameter]]
+        added = (['none'] + [label for label, _ in PATHS])[step]
         name = f'{prefix}-f{step}-{added}'
         configs[name] = config
         cases.append(dict(name=name, step=step, added=added, paths=paths,
@@ -106,8 +107,9 @@ def render(directory, manifest):
             f'object{{width:min(100%,1100px)}}</style><h1>{isa} forwarding ladder</h1>'
             f'<p>{manifest["cases"][0]["bp"]}-entry BP / {manifest["cases"][0]["btb"]}-entry BTB / '
             f'{manifest["cases"][0]["hwords"]} packed halfwords / {esc(manifest["cases"][0].get("c_variant", "decompr-if"))}. '
-            + esc(arithmetic) + 'WB→DE is implicit when the forwarding master is enabled. '
-            'There is no WB→MEM bypass. Each step adds exactly one path; this ladder is order-dependent.</p>'
+            + esc(arithmetic) + 'WB→DE and WB→EX are explicit producer-independent routes, including eligible load results. '
+            'The dedicated late-C route keeps its separate contract. '
+            'Each step adds exactly one ordinary path; this ladder is order-dependent.</p>'
             '<p>Same CoreMark performance ELF, CRC checked, one-cycle instruction/data responses. '
             f'{manifest["context"]["clock_period_ns"]:g} ns mapping target. '
             'Placement estimates use ideal clocks and estimated wire RC, before CTS/routing. '
@@ -170,7 +172,7 @@ def main():
                     context=dict(base_config=str(args.base_config), base_config_sha256=measure.sha(args.base_config),
                                  elf=str(args.elf), elf_sha256=measure.sha(args.elf),
                                  clock_period_ns=args.clock_period, sdc_sha256=measure.sha(directory / 'constraints.sdc'),
-                                 methods=snapshots, order=['wb2de', *[name for name, _ in PATHS]],
+                                 methods=snapshots, order=[name for name, _ in PATHS],
                                  scope='Cumulative forwarding ladder; fixed software, ISA and all other parameters'),
                     platforms=args.platforms, cases=cases, errors=[])
     def save():

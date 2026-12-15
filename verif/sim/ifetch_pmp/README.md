@@ -5,6 +5,10 @@ The [verification-only parent](uqu_ifetch_pmp_tb.v) instantiates exactly one
 inside either requester. CSR-owned configuration words are modeled as parent
 inputs to the shared checker.
 
+This fixture explicitly enables `MUA_LSU_RESPONSE_BUFFER=1`: its tests may
+receive a response while `mem_result_ready_i` is low, then accept it later.
+The integrated core instead guarantees immediate acceptance and defaults to zero.
+
 ```sh
 make test COMPONENT=ifetch_pmp CONFIG=rv32i_pmp
 make lint COMPONENT=ifetch_pmp CONFIG=rv32i_pmp

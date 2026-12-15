@@ -151,7 +151,8 @@ module uqu_pipeline_ctrl_tb #(
         .redirect_valid_o(redirect_valid_o), .redirect_addr_o(redirect_addr_o),
         .fence_req_o(fence_req_o), .fencei_req_o(fencei_req_o)
     );
-    uqu_stage_mem u_mem (
+    // This parent can deassert commit_enable_i after launching a request.
+    uqu_stage_mem #(.MUA_LSU_RESPONSE_BUFFER(1)) u_mem (
         .mul_row_b_i(64'd0), .mul_phase2_i(1'b0), .mul_high_i(1'b0), .mul_accumulate_i(1'b0), .mul_addend_i(32'd0), .mul_addend_ready_i(1'b1),
         .clk_i(clk_i), .rst_ni(rst_ni), .flush_i(flush[2]),
         .valid_i(valid_q[2]), .ready_o(), .valid_o(mem_complete), .ready_i(mem_ready),
@@ -161,7 +162,7 @@ module uqu_pipeline_ctrl_tb #(
         .exception_cause_i(cause_q[2]), .exception_tval_i(tval_q[2]), .request_permit_i(mem_request_permit),
         .lsu_res_flush_i(1'b0), .lsu_res_ready_i(res_ready),
         .lsu_res_valid_o(res_valid), .lsu_res_registered_o(res_registered), .lsu_res_data_o(res_data),
-        .lsu_res_forward_data_o(),
+        .lsu_res_forward_data_o(), .lsu_res_load_data_o(),
         .lsu_res_exception_valid_o(res_exception), .lsu_res_exception_cause_o(res_cause), .lsu_res_exception_tval_o(res_tval),
         .lsu_busy_o(lsu_busy), .pmp_valid_o(), .pmp_addr_o(), .pmp_size_o(), .pmp_access_o(),
         .pmp_priv_m_o(), .pmp_allow_i(1'b1), .result_o(mem_result), .load_result_valid_o(),
@@ -175,7 +176,7 @@ module uqu_pipeline_ctrl_tb #(
         .valid_i(valid_q[3]), .ready_o(), .valid_o(wb_complete), .ready_i(wb_ready),
         .lsu_i(lsu_q[3] && !fault_q[3]), .lsu_res_ready_o(res_ready),
         .lsu_res_valid_i(res_valid), .lsu_res_registered_i(res_registered), .lsu_res_data_i(res_data),
-        .lsu_res_forward_data_i(32'd0),
+        .lsu_res_forward_data_i(32'd0), .lsu_res_load_data_i(32'd0),
         .lsu_res_exception_valid_i(res_exception), .lsu_res_exception_cause_i(res_cause), .lsu_res_exception_tval_i(res_tval),
         .kind_i(kind_q[3]), .result_i(data_q[3]),
         .rd_we_i(!we_q[3] && (system_q[3] == `UQU_SYS_NONE)), .rd_i(5'd1),
@@ -193,7 +194,7 @@ module uqu_pipeline_ctrl_tb #(
         .debug_enter_o(), .debug_exception_o(), .debug_ebreak_o(), .dret_o(), .dcsr_o(), .dpc_o(),
         .retire_o(retire_o), .exception_fire_o(exception_fire_o), .mret_o(wb_mret),
         .exception_valid_o(wb_fault), .exception_cause_o(exception_cause_o), .exception_tval_o(exception_tval_o),
-        .exception_pc_o(), .result_valid_o(), .result_o(), .we0_o(write_o), .waddr0_o(), .wdata0_o(write_data_o),
+        .exception_pc_o(), .registered_result_o(), .registered_result_valid_o(), .result_valid_o(), .result_o(), .we0_o(write_o), .waddr0_o(), .wdata0_o(write_data_o),
         .we1_o(), .waddr1_o(), .wdata1_o(), .mstatus_o(mstatus_o), .mie_o(mie_o), .mip_o(mip),
         .mtvec_o(mtvec_o), .mepc_o(mepc_o), .pmpcfg_o(), .pmpaddr_o(), .frm_o(), .fflags_o()
     );

@@ -8,6 +8,7 @@ parameters:
   - MUA_FORWARD_MEM_TO_DE
   - MUA_FORWARD_MEM_TO_EX
   - MUA_FORWARD_WB_TO_EX
+  - MUA_FORWARD_WB_TO_DE
   - MUA_DE_OPERAND_RETENTION
 tests:
   - recurrence

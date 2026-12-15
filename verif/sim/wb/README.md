@@ -41,11 +41,25 @@ load selects `lsu_res_data_i` for its GPR write; a store retires without writing
 The `lsu_res_exception_*` inputs instead cause precise trap entry using the
 retained WB PC and original effective address, with no ordinary retirement.
 
-A raw response may write the architectural register file at its retirement
-edge. `result_valid_o` remains low until `lsu_res_registered_i` indicates a
-buffered response. Consumers therefore use registered forwarding or read the
-GPR after load retirement; no external response feeds dependent DE/EX logic.
-The LSU captures a response if WB cannot consume it. Parent cancellation must
+A raw response may write the architectural register file and qualify the
+generic `result_valid_o` producer on its successful retirement edge. A buffered
+response (`lsu_res_registered_i`) remains available while WB is held.
+`result_o` selects the unmasked `lsu_res_load_data_i` candidate for loads, just
+as it selects ordinary or matching XIF results for other writers. The core's
+generic WB-to-DE and WB-to-EX1 options govern these routes regardless of the
+result's origin. Faults, x0, stores, reset/flush and accepted external events
+cannot qualify a load result; a live response also requires commitment.
+
+The dedicated `registered_result_o`/`registered_result_valid_o` view preserves
+the late-MAC addend contract: a load can use this view only after buffering.
+It uses `lsu_res_forward_data_i`, so live response data has no path to this
+candidate. Non-LSU availability follows the same rules as the generic view.
+
+With `MUA_LSU_RESPONSE_BUFFER=1`, the LSU captures a response if WB cannot
+consume it. The default `MUA_LSU_RESPONSE_BUFFER=0` omits this storage and
+requires the parent to guarantee acceptance or cancellation on the arrival
+edge, including errors. This is independent of whether operand forwarding is
+enabled. Parent cancellation must
 also cancel LSU response ownership; the core never cancels its oldest WB memory
 transaction and routes younger MEM flushes separately.
 
@@ -59,13 +73,17 @@ transaction and routes younger MEM flushes separately.
 | `mret_o` | Accepted legal MRET; parent samples pre-edge MPP/mepc to restore privilege/PC. |
 | `we0_o`, `waddr0_o[4:0]`, `wdata0_o[31:0]` | Retirement-qualified primary GPR write. |
 | `we1_o`, `waddr1_o[4:0]`, `wdata1_o[31:0]` | Simultaneous secondary paired-XIF write; otherwise zero. |
-| `result_valid_o`, `result_o[31:0]` | Primary destination available for parent forwarding. Ordinary/matching XIF data may be advertised while held; CSR data only on successful retirement. |
+| `result_valid_o`, `result_o[31:0]` | Generic primary destination for parent forwarding. Ordinary/matching XIF and buffered LSU results may be advertised while held; live LSU and CSR results require successful retirement. |
+| `registered_result_valid_o`, `registered_result_o[31:0]` | Dedicated late-MAC view with registered-only LSU eligibility; other result classes retain generic eligibility. |
 
 GPR write address/data outputs are zero when their write enable is zero.
 `result_o` is an unmasked forwarding candidate; `result_valid_o` qualifies its
-use. Loads use the separate `lsu_res_forward_data_i` from the existing LSU
-response register, while retirement may use live `lsu_res_data_i`. No response
-register or forwarding cycle is added, and live load data is never bypassed.
+use. Loads use `lsu_res_load_data_i`, selecting a live or retained response
+without gating the data word with completion/fault controls. The dedicated
+registered view uses `lsu_res_forward_data_i` from the existing LSU response
+register; retirement uses `lsu_res_data_i`. No response register or forwarding
+cycle is added by either view, and response-buffer removal remains independent
+of generic WB forwarding configuration.
 CSR results are
 architectural pre-update read values. Held counter queries may change, so CSR
 results are not forwardable before commitment. Existing exceptions win over
